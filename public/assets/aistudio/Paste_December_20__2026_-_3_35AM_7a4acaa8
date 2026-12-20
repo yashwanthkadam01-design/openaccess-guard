@@ -1,0 +1,998 @@
+**CORE PROBLEM:** Millions of people depend on online information that can become inaccessible, outdated or broken whenever websites and software documentation are updated.
+
+**WORKING END-STATE:** A globally usable, free and open-source platform that continuously protects digital accessibility, preserves public knowledge and helps developers prevent website regressions before publication.
+
+**ROOT CAUSE / BLOCKER:** Website development workflows frequently lack continuous checks for historical links, accessibility, documentation integrity and the downstream consequences of website changes.
+
+# OpenAccess Guard
+
+### Keep knowledge available to everyone.
+
+**[PROPOSED] Detailed project vision and implementation concept**
+
+---
+
+# 1. Executive summary
+
+OpenAccess Guard is a free, open-source platform designed to make the internet more accessible, reliable and inclusive by helping developers, organizations and communities identify and prevent problems that restrict access to digital information.
+
+The platform will automatically inspect websites, documentation, educational resources and public digital services to identify:
+
+- Broken links and missing resources.
+- Accessibility barriers affecting people with disabilities.
+- Disappearing educational and technical information.
+- Broken documentation references.
+- Accidental search engine restrictions.
+- Website changes that negatively affect existing users.
+- Missing redirects and outdated bookmarks.
+- Technical problems that make public information difficult to access.
+
+Unlike a conventional one-time website audit, OpenAccess Guard will continuously monitor changes throughout the development lifecycle.
+
+Whenever a developer updates a website, the platform will compare the existing version with the proposed version, identify potential problems, explain who could be affected and recommend practical corrections before the changes are published.
+
+The entire core platform will be open source, accessible without compulsory subscriptions, independently deployable and usable without purchasing AI credits.
+
+---
+
+# 2. Mission, vision and purpose
+
+## Mission
+
+To provide every developer and organization with free tools to protect digital accessibility, preserve public knowledge and prevent avoidable website failures.
+
+## Vision
+
+To create an internet where information remains accessible regardless of website redesigns, technological changes, financial limitations or individual disabilities.
+
+## Purpose
+
+OpenAccess Guard will address three fundamental challenges.
+
+| Challenge | Our objective |
+|---|---|
+| Digital accessibility | Help people with disabilities access online information and services. |
+| Knowledge preservation | Prevent valuable information from becoming unreachable through broken references. |
+| Software quality | Help developers identify harmful changes before they reach users. |
+
+Our long-term ambition is to make accessibility and knowledge preservation a standard part of software development.
+
+---
+
+# 3. The real-world problem
+
+## 3.1. The disappearance of digital knowledge
+
+Every day, organizations and developers update their websites.
+
+They change page names, restructure documentation, migrate platforms, remove content, redesign navigation and introduce new technologies.
+
+During these changes, existing references can silently stop functioning.
+
+Consider a programming tutorial published three years ago. Thousands of students may have saved its documentation links.
+
+When the documentation is reorganized, those links may become inaccessible even though the information still exists elsewhere.
+
+This creates unnecessary difficulties for:
+
+- Students.
+- Researchers.
+- Software developers.
+- Teachers.
+- Technical writers.
+- Open-source contributors.
+- People learning independently.
+
+OpenAccess Guard will help website maintainers preserve those existing references automatically.
+
+## 3.2. Digital exclusion of people with disabilities
+
+Many websites contain technical barriers that make them difficult to use for people with visual, motor or other disabilities.
+
+Examples include:
+
+- Images without meaningful alternative text.
+- Buttons without accessible names.
+- Forms without associated labels.
+- Insufficient color contrast.
+- Navigation that requires a mouse.
+- Incorrect heading structures.
+- Missing keyboard focus indicators.
+- Screen reader compatibility problems.
+
+These issues can appear during ordinary website updates.
+
+OpenAccess Guard will identify automatically detectable accessibility problems and guide developers toward corrections while highlighting areas requiring human evaluation.
+
+## 3.3. Limited resources for small organizations
+
+Large organizations can employ dedicated developers, accessibility specialists and quality assurance teams.
+
+Smaller organizations frequently operate with limited technical and financial resources.
+
+This includes:
+
+- Schools and colleges.
+- Nonprofit organizations.
+- Independent developers.
+- Community organizations.
+- Small businesses.
+- Educational initiatives.
+- Early-stage startups.
+- Volunteer-maintained open-source projects.
+
+OpenAccess Guard will give these organizations access to automated website quality testing without requiring expensive subscriptions.
+
+## 3.4. Increasing maintenance pressure on open-source developers
+
+Open-source maintainers often handle multiple responsibilities simultaneously.
+
+They review code, address issues, publish releases, update documentation and support users.
+
+Manually checking hundreds or thousands of documentation pages after every update is inefficient.
+
+OpenAccess Guard will automate repetitive inspections so maintainers can concentrate on developing and improving their software.
+
+---
+
+# 4. The proposed solution
+
+OpenAccess Guard will operate as an automated digital accessibility and knowledge preservation system.
+
+It will work through four primary mechanisms.
+
+```mermaid
+flowchart TD
+    A["Website or documentation"] --> B["Automated inspection"]
+    B --> C["Accessibility checks"]
+    B --> D["Knowledge preservation"]
+    B --> E["Website quality checks"]
+    C --> F["Compare with previous version"]
+    D --> F
+    E --> F
+    F --> G["Identify new problems"]
+    G --> H["Recommend corrections"]
+    H --> I["Developer review"]
+    I --> J["Run checks again"]
+    J --> K["Publish report"]
+```
+
+The platform will give users answers to five important questions.
+
+1. What has gone wrong?
+2. Where exactly has it happened?
+3. Who could be affected?
+4. How can it be corrected?
+5. Has the correction actually resolved the problem?
+
+---
+
+# 5. Core features and functionalities
+
+## Module 1 — Knowledge Preservation Engine
+
+**The flagship feature of OpenAccess Guard.**
+
+This module will protect previously published digital resources whenever websites are updated.
+
+It will maintain a historical inventory of:
+
+- Publicly accessible URLs.
+- Documentation pages.
+- Heading identifiers.
+- Internal references.
+- Downloadable documents.
+- Important public resources.
+- Existing redirects.
+- Page titles and relevant content fingerprints.
+
+Whenever a website changes, the platform will compare its previous inventory against its updated version.
+
+### Example
+
+An educational website previously contained the following page.
+
+`example.org/courses/python/basics`
+
+After a redesign, the page moves to:
+
+`example.org/learn/python/introduction`
+
+The old address stops functioning.
+
+OpenAccess Guard identifies that:
+
+- A previously available page has disappeared.
+- A potentially equivalent page exists.
+- The previous address has no redirect.
+- Existing bookmarks could stop functioning.
+
+It recommends preserving the old URL through an appropriate redirect after the maintainer reviews the proposed destination.
+
+### Additional capabilities
+
+- Detect accidentally removed pages.
+- Identify renamed documentation sections.
+- Detect missing educational resources.
+- Suggest potential replacement destinations.
+- Identify broken historical bookmarks.
+- Detect redirect loops.
+- Generate proposed redirect mappings.
+- Support approved content retirement.
+
+### Expected community benefit
+
+Previously shared educational resources, tutorials and documentation remain reachable through website upgrades.
+
+---
+
+## Module 2 — Digital Accessibility Inspector
+
+This module will help developers detect technical barriers affecting people with disabilities.
+
+It will use established accessibility testing engines and rules aligned with WCAG guidelines.
+
+| Inspection | Purpose |
+|---|---|
+| Alternative text | Identify images missing accessible descriptions. |
+| Color contrast | Identify text that may be difficult to read. |
+| Form labels | Help screen reader users understand input fields. |
+| Keyboard navigation | Identify common keyboard interaction barriers. |
+| Accessible button names | Ensure interactive elements communicate their purpose. |
+| Heading hierarchy | Improve document navigation. |
+| Language attributes | Support appropriate screen reader pronunciation. |
+| Focus indicators | Help keyboard users identify their current position. |
+| ARIA attributes | Detect invalid accessibility implementations. |
+| Page structure | Identify missing or incorrectly configured landmarks. |
+
+### Example report
+
+**Issue:** Registration button has no accessible name.
+
+**Severity:** High
+
+**Affected users:** Screen reader users.
+
+**Location:** Registration page.
+
+**Problem:** Assistive technology may be unable to communicate the button's purpose.
+
+**Recommended correction:** Provide meaningful visible text or an appropriate accessible label.
+
+**Validation:** Run the automated check again and test the interaction using assistive technology.
+
+The system will clearly communicate that automated scans cannot establish full accessibility compliance.
+
+---
+
+## Module 3 — Documentation Integrity Monitor
+
+This module will be specifically designed for open-source projects.
+
+Software documentation frequently contains:
+
+- Installation instructions.
+- API references.
+- Configuration examples.
+- Troubleshooting guides.
+- Version-specific instructions.
+- External educational resources.
+- Links to related software.
+
+OpenAccess Guard will automatically inspect the documentation for:
+
+- Broken Markdown links.
+- Missing documentation files.
+- Invalid internal references.
+- Removed heading identifiers.
+- Outdated version references.
+- Missing code example files.
+- Broken image references.
+- Invalid navigation destinations.
+- Documentation references pointing to deleted pages.
+
+### The important differentiator
+
+Even if a website's current internal links are functioning correctly, previously shared external references may have stopped working.
+
+OpenAccess Guard will compare historical and current documentation destinations to identify these potential failures.
+
+This provides significant value to maintainers of widely referenced software projects.
+
+---
+
+## Module 4 — Deployment Protection System
+
+This module will integrate directly into developers' existing GitHub workflows.
+
+Whenever someone creates a pull request, OpenAccess Guard will inspect the proposed changes.
+
+It will compare:
+
+- Existing production website.
+- Proposed deployment preview.
+- Previous documentation inventory.
+- Updated website structure.
+- Previously recorded accessibility results.
+
+### Illustrative GitHub report
+
+**OpenAccess Guard — Pull Request #248**
+
+| Inspection | Result |
+|---|---:|
+| Total pages inspected | 1,248 |
+| Existing pages preserved | 1,236 |
+| Removed pages | 12 |
+| Missing redirects | 8 |
+| Broken heading references | 21 |
+| New accessibility violations | 6 |
+| Missing downloadable resources | 3 |
+| Critical regressions | 2 |
+
+**Deployment status — 🔴 Changes requested**
+
+The system will provide precise information about each newly introduced issue.
+
+Developers will be able to configure whether a particular issue should:
+
+- Block deployment.
+- Generate a warning.
+- Require manual review.
+- Be accepted as an intentional change.
+
+Existing problems will be distinguished from newly introduced problems to avoid overwhelming maintainers.
+
+---
+
+## Module 5 — Public Resource Availability Monitor
+
+This module will help organizations monitor important online resources.
+
+Examples include:
+
+- Scholarship application pages.
+- University admission information.
+- Examination notifications.
+- Public service forms.
+- Educational PDFs.
+- Government information pages.
+- Open-source installation guides.
+- Nonprofit support resources.
+
+Organizations can register important URLs and choose how frequently they should be inspected.
+
+The system will identify:
+
+- Unavailable pages.
+- Missing files.
+- Unexpected redirects.
+- Repeated server failures.
+- Broken download destinations.
+- Unexpected changes in resource availability.
+
+Maintainers can receive notifications through their selected communication channels.
+
+Monitoring will operate within authorized boundaries, reasonable request limits and configured website policies.
+
+---
+
+## Module 6 — Search and Information Discoverability
+
+Public information has limited value when people cannot discover it.
+
+This module will inspect technical configurations that influence whether information can be discovered through search engines and permitted AI crawlers.
+
+It will examine:
+
+- Robots.txt.
+- XML sitemaps.
+- Canonical URLs.
+- Accidental `noindex` directives.
+- Page titles.
+- Metadata.
+- Structured data.
+- Public crawler permissions.
+- Missing internal references.
+- Orphaned pages.
+
+Its objective will be to identify accidental restrictions preventing public information from being discovered.
+
+The platform will respect intentional restrictions and private content.
+
+It will measure technical discoverability without claiming to guarantee search rankings, indexing or AI citations.
+
+---
+
+## Module 7 — Intelligent Correction Assistant
+
+Many website auditing tools present users with complicated technical warnings that require additional research.
+
+OpenAccess Guard will translate findings into understandable and actionable recommendations.
+
+Each issue will contain:
+
+| Information | Description |
+|---|---|
+| Problem | What has gone wrong. |
+| Location | Where the issue exists. |
+| Severity | How important the problem is. |
+| User impact | Who could be affected. |
+| Evidence | The observed technical details. |
+| Recommended correction | How to address the problem. |
+| Validation | How to check whether the correction succeeded. |
+
+The initial version will use deterministic rules and predefined correction templates.
+
+Optional AI integrations could subsequently assist with:
+
+- Explaining complex errors.
+- Suggesting documentation improvements.
+- Generating proposed redirects.
+- Preparing draft code corrections.
+- Summarizing large audit reports.
+- Grouping related issues.
+- Helping maintainers prioritize corrections.
+
+The core functionality will remain available without AI services.
+
+No automated correction will be published to a user's production website without authorization.
+
+---
+
+## Module 8 — Historical Monitoring and Impact Reports
+
+Users will be able to understand whether their websites are improving or deteriorating over time.
+
+### Illustrative monthly report
+
+| Metric | Previous month | Current month |
+|---|---:|---:|
+| Broken links | 124 | 18 |
+| Accessibility violations | 86 | 21 |
+| Missing redirects | 42 | 4 |
+| Unavailable documents | 19 | 2 |
+| Protected historical URLs | 1,240 | 1,480 |
+| Critical issues | 12 | 1 |
+
+Reports would include:
+
+- Newly introduced problems.
+- Resolved problems.
+- Repeated failures.
+- Historical trends.
+- Recommended priorities.
+- Evidence of corrections.
+- Remaining manual checks.
+
+Users will be able to export reports in HTML, JSON, CSV and other supported formats.
+
+---
+
+# 6. Target audience
+
+OpenAccess Guard will serve multiple communities through a shared technical foundation.
+
+| Audience | Primary use |
+|---|---|
+| Open-source maintainers | Protect documentation and prevent regressions. |
+| Software developers | Automatically inspect changes before deployment. |
+| Students | Access reliable learning resources. |
+| Universities | Maintain educational websites and learning materials. |
+| Researchers | Preserve referenced information and documentation. |
+| NGOs | Improve digital services with limited budgets. |
+| People with disabilities | Benefit from more accessible websites. |
+| Government departments | Maintain availability of important public information. |
+| Small businesses | Improve website reliability without expensive software. |
+| Technical writers | Identify outdated and broken documentation. |
+| Independent developers | Access professional testing capabilities. |
+| Digital agencies | Maintain website quality across multiple projects. |
+
+---
+
+# 7. Product design and user experience
+
+The platform should be designed around simplicity, accessibility, transparency and trust.
+
+A nontechnical user should be able to understand the main findings of an audit without requiring a developer's assistance.
+
+## 7.1. Homepage
+
+### Main headline
+
+# Keep the internet accessible to everyone.
+
+### Supporting description
+
+Discover accessibility barriers, protect public knowledge and prevent broken website experiences with free, open-source automated testing.
+
+### Primary actions
+
+- Scan a Website
+- Install GitHub Action
+- Explore Live Demo
+- View on GitHub
+
+### Homepage sections
+
+1. Website inspection input.
+2. Interactive demonstration.
+3. Problems the platform solves.
+4. Accessibility protection.
+5. Knowledge preservation.
+6. GitHub integration.
+7. Community impact.
+8. Open-source contribution opportunities.
+9. Documentation and frequently asked questions.
+
+## 7.2. Design language
+
+| Element | Recommendation |
+|---|---|
+| Design style | Minimal, modern and professional |
+| Primary color | Deep navy |
+| Accent color | Emerald green |
+| Background | White and soft neutral tones |
+| Typography | Inter or Geist |
+| Dark mode | Supported |
+| Navigation | Simple and keyboard accessible |
+| Visual inspiration | GitHub, Linear and Vercel |
+| Accessibility | Strong contrast, visible focus and semantic layouts |
+
+The platform itself should demonstrate the accessibility practices it recommends.
+
+## 7.3. Main dashboard
+
+### Illustrative dashboard overview
+
+| Metric | Result |
+|---|---:|
+| Overall quality indicator | 87/100 |
+| Pages inspected | 2,480 |
+| Resources inspected | 8,640 |
+| Critical issues | 4 |
+| Warnings | 27 |
+| Protected URLs | 2,361 |
+
+### Website quality breakdown
+
+| Category | Score | Status |
+|---|---:|---|
+| Accessibility | 86/100 | Needs improvement |
+| Knowledge preservation | 94/100 | Good |
+| Documentation integrity | 91/100 | Good |
+| Resource availability | 98/100 | Excellent |
+| Discoverability | 78/100 | Needs improvement |
+
+These would be internal quality indicators with transparent scoring methods. Individual findings and their severity would remain more important than the overall score.
+
+## 7.4. Dashboard navigation
+
+- Overview
+- Accessibility
+- Knowledge Preservation
+- Broken Links
+- Documentation
+- Public Resources
+- Deployment Checks
+- Historical Reports
+- Integrations
+- Settings
+
+---
+
+# 8. How users will access the platform
+
+OpenAccess Guard should support four distribution methods.
+
+## A. Free web application
+
+Designed for nontechnical users.
+
+The user enters a public website URL, selects an inspection type and receives an understandable report.
+
+Basic inspections should be accessible without compulsory registration.
+
+## B. Command-line interface
+
+Designed for developers.
+
+The command-line application will allow users to perform inspections locally, compare website versions and export reports.
+
+It should support offline inspection of locally built websites wherever practical.
+
+## C. GitHub Action
+
+Designed for automated software development workflows.
+
+Once installed, the GitHub Action will automatically inspect pull requests, generate reports and identify potentially harmful changes.
+
+This should be the primary distribution channel for gaining recurring open-source adoption.
+
+## D. Self-hosted application
+
+Designed for organizations requiring control over their information.
+
+Organizations will be able to install the complete platform on their own infrastructure and perform authorized internal inspections without sharing private source code with an external service.
+
+---
+
+# 9. Proposed technical architecture
+
+**[PROPOSED] High-level architecture**
+
+```mermaid
+flowchart TD
+    A["Web application"] --> E["Core inspection engine"]
+    B["Command-line tool"] --> E
+    C["GitHub Action"] --> E
+    D["Self-hosted application"] --> E
+    E --> F["Website inspection"]
+    E --> G["Accessibility testing"]
+    E --> H["Historical comparison"]
+    E --> I["Documentation validation"]
+    F --> J["Findings and evidence"]
+    G --> J
+    H --> J
+    I --> J
+    J --> K["Correction recommendations"]
+    K --> L["Reports and integrations"]
+```
+
+## Recommended technology stack
+
+| Component | Technology |
+|---|---|
+| Primary programming language | TypeScript |
+| Core runtime | Node.js |
+| Website interface | React |
+| Styling | Tailwind CSS |
+| Browser automation | Playwright |
+| HTML parsing | Cheerio |
+| Accessibility testing | axe-core |
+| Performance testing | Lighthouse |
+| Local storage | SQLite |
+| Optional hosted database | PostgreSQL |
+| Automated testing | Vitest and Playwright |
+| Continuous integration | GitHub Actions |
+| Package distribution | npm |
+| Self-hosting | Docker |
+| Documentation | Docusaurus |
+| Proposed license | MIT |
+
+The architecture should use a shared inspection engine across all interfaces to avoid duplicated logic and inconsistent results.
+
+The first release should remain lightweight, with databases, hosting and AI integrations introduced only when required.
+
+---
+
+# 10. Privacy, security and responsible operation
+
+Trust should be one of the project's strongest principles.
+
+OpenAccess Guard should follow these commitments.
+
+- No selling user information.
+- No compulsory AI integration.
+- No hidden tracking.
+- No unnecessary collection of website content.
+- No automatic publication of private audit reports.
+- No modification of production websites without authorization.
+- No compulsory disclosure of private source code.
+- No unrestricted automated crawling.
+- Clear data-retention policies.
+- Transparent dependency management.
+- Public security reporting procedures.
+
+The hosted platform should include safeguards against abuse, excessive requests and access to unauthorized network resources.
+
+Users requiring maximum privacy should be able to perform their inspections locally.
+
+---
+
+# 11. What makes OpenAccess Guard different?
+
+Many existing open-source tools already provide valuable functionality.
+
+We should reuse and contribute to established tools where appropriate.
+
+| Existing tool | Primary purpose |
+|---|---|
+| Google Lighthouse | Website performance and quality auditing. |
+| axe-core | Automated accessibility testing. |
+| Pa11y | Accessibility testing and reporting. |
+| Lychee | Automated link checking. |
+| HTMLProofer | HTML document validation. |
+| OpenAccess Guard | Historical knowledge preservation, accessibility regression detection and integrated developer workflows. |
+
+Our proposed differentiation is the combination of these capabilities around a specific question.
+
+> Will today's website update prevent someone from accessing information they could access yesterday?
+
+That should define the entire product.
+
+The historical comparison engine, preservation of old documentation destinations and evidence-based correction recommendations should receive the highest development priority.
+
+---
+
+# 12. Open-source community strategy
+
+The project should be designed from the beginning to encourage genuine community participation.
+
+## Public repository structure
+
+| File or directory | Purpose |
+|---|---|
+| `README.md` | Project introduction and quick start. |
+| `LICENSE` | Open-source licensing terms. |
+| `CONTRIBUTING.md` | Contributor instructions. |
+| `CODE_OF_CONDUCT.md` | Community behavior standards. |
+| `SECURITY.md` | Responsible security reporting. |
+| `ROADMAP.md` | Planned development priorities. |
+| `CHANGELOG.md` | Release history. |
+| `GOVERNANCE.md` | Maintainer responsibilities and decision-making. |
+| `docs/` | Detailed documentation. |
+| `examples/` | Practical implementation examples. |
+| `packages/` | Core software components. |
+| `tests/` | Automated regression tests. |
+| `.github/` | Workflows and contribution templates. |
+
+## Contribution opportunities
+
+Community members should be able to contribute through:
+
+- Developing new accessibility checks.
+- Improving documentation.
+- Translating reports into regional languages.
+- Testing website frameworks.
+- Reporting inaccurate findings.
+- Building integrations.
+- Improving performance.
+- Adding automated tests.
+- Contributing real-world test cases.
+
+The repository should maintain beginner-friendly issues so students and first-time contributors can participate meaningfully.
+
+---
+
+# 13. Multilingual accessibility
+
+One of the future opportunities for OpenAccess Guard is making technical website reports understandable beyond English-speaking developer communities.
+
+The platform could gradually support:
+
+- English.
+- Hindi.
+- Telugu.
+- Tamil.
+- Kannada.
+- Spanish.
+- French.
+- Portuguese.
+- Arabic.
+- Other community-contributed languages.
+
+A school administrator in a rural area should be able to understand why their website has an accessibility problem without requiring advanced English or programming knowledge.
+
+Technical evidence would remain available alongside translated explanations.
+
+---
+
+# 14. Development roadmap
+
+## Phase 1 — Minimum viable product
+
+**Proposed duration: Weeks 1–4**
+
+Develop the core technology needed to demonstrate the project's main value.
+
+- Website and documentation inspection.
+- Historical URL inventory.
+- Broken link detection.
+- Heading identifier preservation.
+- Before-and-after comparison.
+- Accessibility regression detection.
+- Command-line interface.
+- GitHub Action.
+- HTML and JSON reports.
+- Automated test coverage.
+- Public documentation.
+
+**Expected deliverable:** An independently usable open-source developer tool.
+
+## Phase 2 — Public usability
+
+**Proposed duration: Weeks 5–8**
+
+- Public website.
+- Interactive demonstration.
+- Accessible reporting dashboard.
+- Website URL inspection.
+- Framework-specific examples.
+- Redirect recommendations.
+- Self-hosting instructions.
+- Community feedback collection.
+
+**Expected deliverable:** A platform usable by technical and nontechnical audiences.
+
+## Phase 3 — Community adoption
+
+**Proposed duration: Weeks 9–12**
+
+- Integrations with major documentation frameworks.
+- Educational institution pilot projects.
+- Nonprofit onboarding.
+- Open-source project integrations.
+- Community contribution programs.
+- Historical reporting.
+- Public case studies.
+- Performance improvements.
+
+**Expected deliverable:** Evidence of independent adoption and real-world usefulness.
+
+## Phase 4 — Long-term development
+
+**Proposed duration: Months 4–6**
+
+- Multilingual explanations.
+- Resource availability monitoring.
+- Optional AI-assisted recommendations.
+- Advanced historical comparisons.
+- Additional development platform integrations.
+- Community-maintained rules.
+- Public impact reporting.
+
+The development schedule should adapt to actual user feedback and maintainer capacity.
+
+---
+
+# 15. Measuring real-world impact
+
+The success of OpenAccess Guard should be evaluated through measurable improvements to the internet.
+
+## Proposed 90-day targets
+
+| Performance indicator | Ambition |
+|---|---:|
+| Independent repositories using the project | 50 |
+| GitHub stars | 250+ |
+| External contributors | 10 |
+| Educational and nonprofit users | 10 |
+| Pages inspected | 100,000 |
+| Broken references detected | 10,000 |
+| Accessibility issues detected | 5,000 |
+| Documented corrections | 500 |
+| Published case studies | 5 |
+| Monthly npm downloads | 1,000+ |
+
+These are aspirational targets. They are neither forecasts nor OpenAI eligibility requirements.
+
+The public impact dashboard should distinguish between:
+
+- Problems detected.
+- Problems reported.
+- Problems corrected.
+- Corrections subsequently validated.
+- Organizations actively using the software.
+
+Only publicly observable evidence or voluntarily shared usage information should contribute to reported impact.
+
+---
+
+# 16. Sustainability and financial model
+
+The core project should remain free and open source.
+
+Potential future funding sources include:
+
+- GitHub Sponsors.
+- Voluntary donations.
+- Open-source grants.
+- Corporate sponsorships.
+- Educational partnerships.
+- Optional managed hosting.
+- Enterprise implementation assistance.
+- Paid organizational support.
+
+The following functionality should remain freely available in the open-source project.
+
+- Core website inspections.
+- Accessibility testing.
+- Documentation validation.
+- Historical URL comparison.
+- GitHub integration.
+- Local execution.
+- Self-hosting.
+- Standard report generation.
+
+This creates a sustainable opportunity while preserving community access.
+
+---
+
+# 17. Alignment with OpenAI's Codex for Open Source program
+
+OpenAI's program supports maintainers of active open-source projects demonstrating meaningful usage, ecosystem importance and ongoing maintenance responsibilities. [openai.com](https://openai.com/form/codex-for-oss/?utm_source=chatgpt.com)
+
+OpenAccess Guard has the potential to align with these objectives in several ways.
+
+| OpenAI consideration | OpenAccess Guard's potential contribution |
+|---|---|
+| Meaningful usage | Recurring inspections across independent repositories. |
+| Ecosystem importance | Protection of publicly available software documentation. |
+| Active maintenance | Continuous rule improvements, releases and bug corrections. |
+| Maintainer responsibility | Community management, issue triage and pull request review. |
+| Community benefit | Free accessibility and knowledge preservation tools. |
+| Codex utilization | Test generation, code review, issue analysis and maintenance automation. |
+
+The strongest application would include evidence of real maintainership, independent users, accepted contributions and documented problems that the software helped resolve.
+
+We should apply once we can demonstrate those outcomes honestly. A newly published repository alone cannot establish them.
+
+---
+
+# 18. Proposed GitHub project identity
+
+| Attribute | Details |
+|---|---|
+| **Project name** | OpenAccess Guard |
+| **Repository name** | `openaccess-guard` |
+| **Tagline** | Keep knowledge available to everyone. |
+| **Category** | Digital accessibility and knowledge preservation |
+| **License** | MIT |
+| **Distribution** | GitHub, npm, Docker |
+| **Primary language** | TypeScript |
+| **Ownership** | Independent community-focused open-source project |
+| **Core pricing** | Free |
+| **Website** | Independent project website |
+
+Project name, domain and package availability remain to be checked.
+
+## GitHub repository description
+
+> OpenAccess Guard is an open-source platform that protects digital accessibility and public knowledge by detecting broken links, disappearing documentation, accessibility barriers and harmful website changes before deployment. Built for developers, open-source maintainers, educational institutions and public-interest organizations.
+
+## Suggested GitHub topics
+
+`open-source` `accessibility` `a11y` `wcag` `documentation` `digital-preservation` `github-actions` `developer-tools` `link-checker` `web-testing` `education` `digital-inclusion` `typescript` `continuous-integration`
+
+---
+
+# 19. The founding statement
+
+This is the statement I would place at the beginning of the project's README.
+
+> **The internet is one of humanity's largest shared libraries.**
+>
+> Students depend on it to learn. Developers depend on it to build. Researchers depend on it to discover. Communities depend on it to access essential information.
+>
+> Yet every website redesign, documentation update and software release has the potential to make previously available information difficult or impossible to reach.
+>
+> We believe access to knowledge should survive technological change.
+>
+> OpenAccess Guard is an open-source initiative dedicated to protecting digital accessibility, preserving public information and helping developers build a more reliable internet.
+>
+> Our goal is to make these safeguards available to everyone, regardless of their technical expertise, organizational size or financial resources.
+>
+> Every preserved reference, every corrected accessibility barrier and every prevented failure contributes to an internet that works better for everyone.
+
+---
+
+# 20. Final strategic direction
+
+If we pursue this project, I would establish three permanent priorities in this order.
+
+| Priority | Objective |
+|---|---|
+| **1. Preserve knowledge** | Protect existing public information and historical references. |
+| **2. Improve accessibility** | Reduce digital barriers affecting people with disabilities. |
+| **3. Empower developers** | Automate repetitive maintenance and prevent regressions. |
+
+I would keep the initial release focused on **historical link preservation, accessibility regression testing and GitHub integration**. These three capabilities establish a coherent product that developers have a reason to use repeatedly.
+
+SEO, AI visibility, advanced dashboards and additional features can follow genuine community demand.
+
+**Our ultimate objective should be to make OpenAccess Guard a standard dependency in open-source development workflows, protecting public knowledge every time software changes.**
+
+That would give the project a meaningful purpose, measurable social impact and a credible foundation for applying to OpenAI's maintainer program.
+
+**Project status — [PROPOSED]** Detailed product concept and implementation direction. Development, technical validation and community adoption have yet to begin.

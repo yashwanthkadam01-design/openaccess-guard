@@ -1,0 +1,6 @@
+{
+  "name": "OpenAccess Guard",
+  "description": "Local-first differential release checker that detects removed routes, broken heading anchors, and new accessibility regressions before deployment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

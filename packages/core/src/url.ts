@@ -1,0 +1,210 @@
+import type { TrailingSlashMode } from './schema.js';
+
+export interface NormalizeRouteOptions {
+  trailingSlash?: TrailingSlashMode;
+  basePath?: string;
+}
+
+/**
+ * Converts Windows and POSIX relative file paths into canonical URL-encoded routes.
+ * Handles index.html collapsing, basePath prefixing, and trailing-slash modes.
+ */
+export function normalizeBasePath(rawBasePath = '/'): string {
+  const trimmed = rawBasePath.trim().replace(/\\/g, '/');
+  if (!trimmed || trimmed === '/') {
+    return '/';
+  }
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const withoutTrailing = withLeading.replace(/\/+$/, '');
+  return withoutTrailing === '' ? '/' : withoutTrailing;
+}
+
+function encodeSegment(segment: string): string {
+  try {
+    // Decode first to avoid double-encoding already percent-encoded paths.
+    return encodeURIComponent(decodeURIComponent(segment));
+  } catch {
+    return encodeURIComponent(segment);
+  }
+}
+
+export function normalizeRoute(
+  filePath: string,
+  rootDir = '',
+  options: NormalizeRouteOptions = {},
+): string {
+  const trailingSlash = options.trailingSlash ?? 'preserve';
+  const basePath = normalizeBasePath(options.basePath ?? '/');
+
+  let rel = filePath.replace(/\\/g, '/');
+  const normRoot = rootDir.replace(/\\/g, '/').replace(/\/+$/, '');
+
+  if (normRoot.length > 0) {
+    if (rel === normRoot) {
+      rel = '';
+    } else if (rel.startsWith(`${normRoot}/`)) {
+      rel = rel.slice(normRoot.length + 1);
+    }
+  }
+
+  // Strip leading ./ or / prefixes and collapse duplicate slashes.
+  rel = rel.replace(/^\.?\//, '').replace(/\/{2,}/g, '/');
+
+  // Drop query/hash fragments if a caller passes a URL-like path.
+  const hashIdx = rel.indexOf('#');
+  if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
+  const queryIdx = rel.indexOf('?');
+  if (queryIdx !== -1) rel = rel.slice(0, queryIdx);
+
+  const rawSegments = rel.split('/').filter((segment) => segment.length > 0 && segment !== '.');
+  const resolvedSegments: string[] = [];
+  for (const seg of rawSegments) {
+    if (seg === '..') {
+      resolvedSegments.pop();
+    } else {
+      resolvedSegments.push(seg);
+    }
+  }
+
+  let isIndexCollapsed = false;
+  const lastSegment = resolvedSegments[resolvedSegments.length - 1];
+  if (lastSegment && lastSegment.toLowerCase() === 'index.html') {
+    resolvedSegments.pop();
+    isIndexCollapsed = true;
+  } else if (lastSegment && lastSegment.toLowerCase() === 'index.htm') {
+    resolvedSegments.pop();
+    isIndexCollapsed = true;
+  } else if (lastSegment && /\.html?$/i.test(lastSegment)) {
+    const stem = lastSegment.replace(/\.html?$/i, '');
+    if (stem.length > 0) {
+      resolvedSegments[resolvedSegments.length - 1] = stem;
+    }
+  }
+
+  const encodedSegments = resolvedSegments.map(encodeSegment);
+  let routePath = encodedSegments.length === 0 ? '/' : `/${encodedSegments.join('/')}`;
+
+  if (routePath === '/') {
+    return basePath === '/' ? '/' : `${basePath}/`;
+  }
+
+  if (isIndexCollapsed && trailingSlash === 'preserve') {
+    routePath = `${routePath}/`;
+  } else if (trailingSlash === 'always') {
+    routePath = routePath.endsWith('/') ? routePath : `${routePath}/`;
+  } else if (trailingSlash === 'never' || trailingSlash === 'ignore') {
+    routePath = routePath.replace(/\/+$/, '') || '/';
+  }
+
+  if (basePath !== '/') {
+    return routePath === '/' ? `${basePath}/` : `${basePath}${routePath}`;
+  }
+  return routePath;
+}
+
+/**
+ * Canonicalizes an already-route-like string (e.g. from manifest or CLI input)
+ * under the same trailingSlash and basePath rules.
+ */
+export function canonicalizeRouteString(
+  rawRoute: string,
+  options: NormalizeRouteOptions = {},
+): string {
+  const trailingSlash = options.trailingSlash ?? 'preserve';
+  const basePath = normalizeBasePath(options.basePath ?? '/');
+  let route = rawRoute.trim().replace(/\\/g, '/');
+
+  if (!route.startsWith('/')) {
+    route = `/${route}`;
+  }
+
+  route = route.replace(/\/{2,}/g, '/');
+  const hashIdx = route.indexOf('#');
+  if (hashIdx !== -1) route = route.slice(0, hashIdx);
+  const queryIdx = route.indexOf('?');
+  if (queryIdx !== -1) route = route.slice(0, queryIdx);
+
+  if (basePath !== '/' && route.startsWith(basePath)) {
+    route = route.slice(basePath.length) || '/';
+  }
+
+  const segments = route.split('/').filter(Boolean);
+  const last = segments[segments.length - 1];
+  const hadTrailingSlash = route.endsWith('/') && route !== '/';
+
+  let isIndexCollapsed = false;
+  if (last && /^index\.html?$/i.test(last)) {
+    segments.pop();
+    isIndexCollapsed = true;
+  } else if (last && /\.html?$/i.test(last)) {
+    segments[segments.length - 1] = last.replace(/\.html?$/i, '');
+  }
+
+  const encoded = segments.map(encodeSegment);
+  let normalized = encoded.length === 0 ? '/' : `/${encoded.join('/')}`;
+
+  if (normalized === '/') {
+    return basePath === '/' ? '/' : `${basePath}/`;
+  }
+
+  if (trailingSlash === 'always') {
+    normalized = `${normalized}/`;
+  } else if (trailingSlash === 'never' || trailingSlash === 'ignore') {
+    normalized = normalized.replace(/\/+$/, '') || '/';
+  } else if (hadTrailingSlash || isIndexCollapsed) {
+    normalized = `${normalized}/`;
+  }
+
+  return basePath === '/' ? normalized : `${basePath}${normalized}`;
+}
+
+/**
+ * Produces a stable matching key for route lookup across baseline/candidate.
+ * In `ignore` mode, trailing slashes are folded so `/docs` and `/docs/` match.
+ */
+export function toComparisonKey(route: string, trailingSlash: TrailingSlashMode): string {
+  if (trailingSlash === 'ignore' && route.length > 1) {
+    return route.replace(/\/+$/, '') || '/';
+  }
+  return route;
+}
+
+/**
+ * Linear-time glob matcher supporting `*` (no regex backtracking risk).
+ */
+export function matchesRoutePattern(route: string, pattern: string): boolean {
+  const normRoute = route.replace(/\\/g, '/');
+  const normPattern = pattern.replace(/\\/g, '/');
+
+  if (!normPattern.includes('*')) {
+    return normRoute === normPattern;
+  }
+
+  const parts = normPattern.split('*');
+  let cursor = 0;
+
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i] ?? '';
+    if (part.length === 0) continue;
+
+    if (i === 0) {
+      if (!normRoute.startsWith(part)) return false;
+      cursor = part.length;
+      continue;
+    }
+
+    if (i === parts.length - 1) {
+      return normRoute.endsWith(part) && normRoute.length - part.length >= cursor;
+    }
+
+    const found = normRoute.indexOf(part, cursor);
+    if (found === -1) return false;
+    cursor = found + part.length;
+  }
+
+  return true;
+}
+
+export function isIgnoredRoute(route: string, patterns: readonly string[]): boolean {
+  return patterns.some((pattern) => matchesRoutePattern(route, pattern));
+}

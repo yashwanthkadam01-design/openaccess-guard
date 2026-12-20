@@ -1,0 +1,18 @@
+{
+  "name": "@openaccess-guard/cli",
+  "version": "0.2.0",
+  "description": "Command-line interface for OpenAccess Guard (snapshot, compare, retire).",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "openaccess-guard": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  }
+}

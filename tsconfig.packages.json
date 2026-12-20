@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "paths": {
+      "@openaccess-guard/core": ["./packages/core/src/index.ts"],
+      "@openaccess-guard/parser-static": ["./packages/parser-static/src/index.ts"],
+      "@openaccess-guard/reporters": ["./packages/reporters/src/index.ts"],
+      "@openaccess-guard/cli": ["./packages/cli/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "tests/**/*.ts"
+  ]
+}

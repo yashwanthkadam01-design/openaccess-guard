@@ -1,0 +1,33 @@
+OpenAccess Guard v0.4.0 — Differential Check
+Baseline:  .openaccess-guard/manifest.json (1,248 routes, 4,912 anchors)
+Candidate: ./build (1,240 routes, 4,895 anchors)
+Mode:      regressions-only (fail on: critical, high)
+
+✖ CRITICAL  preservation/page-removed (2)
+  1. /courses/python/basics/
+     Impact: 4 historical anchors at risk (#install, #variables, #windows, #exercises)
+     Suggested fix (89% match): Add redirect to /learn/python/introduction/
+     Snippet (_redirects):
+       /courses/python/basics/*  /learn/python/introduction/:splat  301
+
+  2. /files/scholarship-2026.pdf
+     Impact: Downloadable resource removed; no redirect found.
+     Suggested fix: Restore asset, redirect to replacement PDF, or run:
+       npx openaccess-guard retire /files/scholarship-2026.pdf --reason "..."
+
+▲ HIGH      a11y/button-name-missing (1 new; 3 preexisting ignored)
+  1. /registration/  (src: registration/index.html:42)
+     Element: <button class="submit-icon"><svg .../></button>
+     Impact:  Screen reader users hear "button" with no purpose.
+     Fix:     Add visible text or aria-label="Complete registration".
+
+● MEDIUM    preservation/anchor-removed (1)
+  1. /python/install/#windows
+     Impact: Page exists, but deep-link heading #windows was renamed.
+     Suggested fix (94% match): Add alias <span id="windows"></span> before #windows-setup.
+
+────────────────────────────────────────────────────────────────────
+Result: FAILED (exit code 1)
+  Critical: 2  |  High: 1  |  Medium: 1  |  Resolved: 4  |  Legacy ignored: 18
+  HTML report saved: ./.openaccess-guard/reports/index.html
+  Note: Automated checks cover technical regressions only; manual AT testing still applies.

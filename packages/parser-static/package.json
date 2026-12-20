@@ -1,0 +1,18 @@
+{
+  "name": "@openaccess-guard/parser-static",
+  "version": "0.2.0",
+  "description": "Standards-compliant static HTML parser (parse5), SimHash content fingerprinter, and Tier 1 accessibility checks.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "parse5": "^8.1.1"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T10:00:00.000Z",
+  "toolVersion": "0.3.0",
+  "site": {
+    "basePath": "/",
+    "trailingSlash": "preserve"
+  },
+  "routes": {
+    "/courses/python/basics/": {
+      "firstSeen": "2026-01-15T00:00:00.000Z",
+      "lastSeen": "2026-12-20T10:00:00.000Z",
+      "status": "active",
+      "sourceFile": "courses/python/basics/index.html",
+      "contentHash": "sha256:9f86d081884c7d65...",
+      "simHash": "a4f9c201e7b318d0",
+      "title": "Python Basics — Open Courseware",
+      "h1": "Introduction to Python Basics",
+      "canonical": "https://example.org/courses/python/basics/",
+      "robotsNoIndex": false,
+      "anchors": ["install", "variables", "windows", "exercises"],
+      "assets": ["/files/python-cheatsheet.pdf", "/images/setup.svg"],
+      "a11yFingerprints": {
+        "img-alt-absent::main::img::/images/setup.svg": 0,
+        "color-contrast::footer::a::privacy-policy": 1
+      }
+    }
+  },
+  "historicalRedirects": {
+    "/old-python/": {
+      "target": "/courses/python/basics/",
+      "statusCode": 301,
+      "firstSeen": "2026-03-01T00:00:00.000Z"
+    }
+  },
+  "retirements": {
+    "/events/2024-summit/": {
+      "status": "gone",
+      "reason": "Archived past event per editorial policy #42",
+      "approvedBy": "@maintainer",
+      "approvedAt": "2026-06-10"
+    }
+  }
+}
