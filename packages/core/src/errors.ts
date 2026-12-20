@@ -11,6 +11,7 @@ export interface OperationalErrorDetails {
     | 'INVALID_ARGS'
     | 'MISSING_PATH'
     | 'UNREADABLE_PATH'
+    | 'UNSAFE_OUTPUT_PATH'
     | 'EMPTY_BUILD'
     | 'SYMLINK_ESCAPE'
     | 'INVALID_MANIFEST'

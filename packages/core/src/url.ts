@@ -3,6 +3,8 @@ import type { TrailingSlashMode } from './schema.js';
 export interface NormalizeRouteOptions {
   trailingSlash?: TrailingSlashMode;
   basePath?: string;
+  /** Set true for raw physical filesystem paths so literal #, ?, and % are preserved and encoded. */
+  literalPath?: boolean;
 }
 
 /**
@@ -19,13 +21,21 @@ export function normalizeBasePath(rawBasePath = '/'): string {
   return withoutTrailing === '' ? '/' : withoutTrailing;
 }
 
-function encodeSegment(segment: string): string {
+function encodeSegment(segment: string, literalPath = false): string {
+  if (literalPath) {
+    return encodeURIComponent(segment);
+  }
   try {
-    // Decode first to avoid double-encoding already percent-encoded paths.
+    // Decode first to avoid double-encoding already percent-encoded URL inputs.
     return encodeURIComponent(decodeURIComponent(segment));
   } catch {
     return encodeURIComponent(segment);
   }
+}
+
+export function hasBasePathPrefix(urlPath: string, basePath: string): boolean {
+  if (basePath === '/') return true;
+  return urlPath === basePath || urlPath.startsWith(`${basePath}/`);
 }
 
 export function normalizeRoute(
@@ -35,6 +45,7 @@ export function normalizeRoute(
 ): string {
   const trailingSlash = options.trailingSlash ?? 'preserve';
   const basePath = normalizeBasePath(options.basePath ?? '/');
+  const literalPath = options.literalPath ?? false;
 
   let rel = filePath.replace(/\\/g, '/');
   const normRoot = rootDir.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -49,10 +60,12 @@ export function normalizeRoute(
 
   rel = rel.replace(/^\.?\//, '').replace(/\/{2,}/g, '/');
 
-  const hashIdx = rel.indexOf('#');
-  if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
-  const queryIdx = rel.indexOf('?');
-  if (queryIdx !== -1) rel = rel.slice(0, queryIdx);
+  if (!literalPath) {
+    const hashIdx = rel.indexOf('#');
+    if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
+    const queryIdx = rel.indexOf('?');
+    if (queryIdx !== -1) rel = rel.slice(0, queryIdx);
+  }
 
   const rawSegments = rel.split('/').filter((segment) => segment.length > 0 && segment !== '.');
   const resolvedSegments: string[] = [];
@@ -76,7 +89,7 @@ export function normalizeRoute(
     }
   }
 
-  const encodedSegments = resolvedSegments.map(encodeSegment);
+  const encodedSegments = resolvedSegments.map((seg) => encodeSegment(seg, literalPath));
   let routePath = encodedSegments.length === 0 ? '/' : `/${encodedSegments.join('/')}`;
 
   if (routePath === '/') {
@@ -98,27 +111,31 @@ export function normalizeRoute(
 }
 
 /**
- * Normalizes a physical non-HTML asset path into its canonical URL path,
- * respecting basePath and URL-encoding spaces/special characters consistently.
+ * Normalizes a non-HTML asset path into its canonical URL path, respecting basePath.
+ * When `literalPath` is true (default for physical files), literal #, ?, and % are encoded
+ * and repeated mount-named subdirectories (e.g. docs/guide.pdf under basePath /docs) are preserved.
  */
 export function normalizeResourcePath(
   filePath: string,
-  options: { basePath?: string } = {},
+  options: { basePath?: string; literalPath?: boolean } = {},
 ): string {
   const basePath = normalizeBasePath(options.basePath ?? '/');
+  const literalPath = options.literalPath ?? true;
   let rel = filePath.replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/{2,}/g, '/');
 
-  const hashIdx = rel.indexOf('#');
-  if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
-  const queryIdx = rel.indexOf('?');
-  if (queryIdx !== -1) rel = rel.slice(0, queryIdx);
+  if (!literalPath) {
+    const hashIdx = rel.indexOf('#');
+    if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
+    const queryIdx = rel.indexOf('?');
+    if (queryIdx !== -1) rel = rel.slice(0, queryIdx);
+  }
 
   const segments = rel.split('/').filter((s) => s.length > 0 && s !== '.');
-  const encoded = segments.map(encodeSegment);
+  const encoded = segments.map((seg) => encodeSegment(seg, literalPath));
   const resourcePath = `/${encoded.join('/')}`;
 
   if (basePath !== '/') {
-    if (resourcePath === basePath || resourcePath.startsWith(`${basePath}/`)) {
+    if (!literalPath && hasBasePathPrefix(resourcePath, basePath)) {
       return resourcePath;
     }
     return `${basePath}${resourcePath}`;
@@ -148,7 +165,7 @@ export function canonicalizeRouteString(
   const queryIdx = route.indexOf('?');
   if (queryIdx !== -1) route = route.slice(0, queryIdx);
 
-  if (basePath !== '/' && route.startsWith(basePath)) {
+  if (basePath !== '/' && hasBasePathPrefix(route, basePath)) {
     route = route.slice(basePath.length) || '/';
   }
 
@@ -164,7 +181,7 @@ export function canonicalizeRouteString(
     segments[segments.length - 1] = last.replace(/\.html?$/i, '');
   }
 
-  const encoded = segments.map(encodeSegment);
+  const encoded = segments.map((seg) => encodeSegment(seg, false));
   let normalized = encoded.length === 0 ? '/' : `/${encoded.join('/')}`;
 
   if (normalized === '/') {
@@ -233,7 +250,14 @@ export function isIgnoredRoute(route: string, patterns: readonly string[]): bool
   return patterns.some((pattern) => matchesRoutePattern(route, pattern));
 }
 
-export function hasResourceExtension(rawPath: string, extensions: readonly string[]): boolean {
-  const clean = (rawPath.split('#')[0]?.split('?')[0] ?? '').toLowerCase();
+export function hasResourceExtension(
+  rawPath: string,
+  extensions: readonly string[],
+  options: { literalPath?: boolean } = {},
+): boolean {
+  const base = options.literalPath
+    ? rawPath
+    : (rawPath.split('#')[0]?.split('?')[0] ?? '');
+  const clean = base.toLowerCase();
   return extensions.some((ext) => clean.endsWith(ext.toLowerCase()));
 }

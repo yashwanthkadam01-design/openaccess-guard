@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import {
   DEFAULT_CONFIG,
   EXIT_CODES,
@@ -7,6 +5,8 @@ import {
   SeveritySchema,
   TOOL_VERSION,
   TrailingSlashModeSchema,
+  assertDistinctOutputPath,
+  assertRegularWritableDestination,
   compareManifests,
   createSnapshot,
   isManifestFile,
@@ -15,6 +15,7 @@ import {
   readManifest,
   restoreTargetInManifest,
   retireTargetInManifest,
+  writeFileAtomic,
   writeManifest,
   type Config,
   type ManifestSite,
@@ -67,30 +68,73 @@ interface ParsedFlags {
   flags: Map<string, string>;
 }
 
+const KNOWN_BOOLEAN_FLAGS = new Set([
+  'help',
+  'version',
+  'strict',
+  'allow-config-mismatch',
+]);
+
+const KNOWN_VALUE_FLAGS = new Set([
+  'out',
+  'merge',
+  'manifest',
+  'reason',
+  'by',
+  'format',
+  'base-path',
+  'trailing-slash',
+  'status',
+  'replaced-by',
+  'fail-on',
+]);
+
+const COMMAND_ALLOWED_FLAGS: Record<string, ReadonlySet<string>> = {
+  snapshot: new Set(['out', 'merge', 'base-path', 'trailing-slash', 'allow-config-mismatch', 'help', 'version']),
+  compare: new Set(['format', 'out', 'base-path', 'trailing-slash', 'allow-config-mismatch', 'fail-on', 'strict', 'help', 'version']),
+  retire: new Set(['manifest', 'reason', 'by', 'replaced-by', 'status', 'help', 'version']),
+  restore: new Set(['manifest', 'reason', 'by', 'help', 'version']),
+};
+
+const COMMAND_POSITIONAL_COUNTS: Record<string, number> = {
+  snapshot: 2,
+  compare: 3,
+  retire: 2,
+  restore: 2,
+};
+
+function parseBooleanLiteral(flagName: string, raw: string): 'true' | 'false' {
+  const lower = raw.toLowerCase();
+  if (lower === 'true' || lower === 'false') {
+    return lower;
+  }
+  throw new OperationalError({
+    code: 'INVALID_ARGS',
+    whatFailed: `Invalid boolean value "${raw}" for "--${flagName}".`,
+    where: `--${flagName}`,
+    nextStep: `Pass "--${flagName}" alone, "--${flagName}=true", or "--${flagName}=false".`,
+  });
+}
+
+function getBooleanFlag(flags: Map<string, string>, key: string): boolean {
+  return flags.get(key) === 'true';
+}
+
+function validateNonBlankFlagValue(flagName: string, value: string): string {
+  if (value.trim().length === 0) {
+    throw new OperationalError({
+      code: 'INVALID_ARGS',
+      whatFailed: `Flag "--${flagName}" cannot be empty or whitespace-only.`,
+      where: `--${flagName}`,
+      nextStep: `Provide a non-empty value for --${flagName}.`,
+    });
+  }
+  return value;
+}
+
 function parseArgv(argv: readonly string[]): ParsedFlags {
   const positionals: string[] = [];
   const flags = new Map<string, string>();
-
-  const knownBooleanFlags = new Set([
-    'help',
-    'version',
-    'strict',
-    'allow-config-mismatch',
-  ]);
-
-  const knownValueFlags = new Set([
-    'out',
-    'merge',
-    'manifest',
-    'reason',
-    'by',
-    'format',
-    'base-path',
-    'trailing-slash',
-    'status',
-    'replaced-by',
-    'fail-on',
-  ]);
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i] ?? '';
@@ -113,7 +157,19 @@ function parseArgv(argv: readonly string[]): ParsedFlags {
       if (eqIdx !== -1) {
         const key = token.slice(2, eqIdx);
         const value = token.slice(eqIdx + 1);
-        if (!knownValueFlags.has(key) && !knownBooleanFlags.has(key)) {
+        if (!key) {
+          throw new OperationalError({
+            code: 'INVALID_ARGS',
+            whatFailed: `Malformed flag "${token}".`,
+            where: 'CLI arguments',
+            nextStep: 'Run `openaccess-guard --help` to see supported options.',
+          });
+        }
+        if (KNOWN_BOOLEAN_FLAGS.has(key)) {
+          flags.set(key, parseBooleanLiteral(key, value));
+          continue;
+        }
+        if (!KNOWN_VALUE_FLAGS.has(key)) {
           throw new OperationalError({
             code: 'INVALID_ARGS',
             whatFailed: `Unknown flag "--${key}".`,
@@ -121,16 +177,30 @@ function parseArgv(argv: readonly string[]): ParsedFlags {
             nextStep: 'Run `openaccess-guard --help` to see supported options.',
           });
         }
-        flags.set(key, value);
+        flags.set(key, validateNonBlankFlagValue(key, value));
         continue;
       }
 
       const key = token.slice(2);
-      if (knownBooleanFlags.has(key)) {
-        flags.set(key, 'true');
+      if (!key) {
+        throw new OperationalError({
+          code: 'INVALID_ARGS',
+          whatFailed: 'Malformed empty flag "--".',
+          where: 'CLI arguments',
+          nextStep: 'Run `openaccess-guard --help` to see supported options.',
+        });
+      }
+      if (KNOWN_BOOLEAN_FLAGS.has(key)) {
+        const next = argv[i + 1];
+        if (next !== undefined && (next.toLowerCase() === 'true' || next.toLowerCase() === 'false')) {
+          flags.set(key, next.toLowerCase());
+          i += 1;
+        } else {
+          flags.set(key, 'true');
+        }
         continue;
       }
-      if (!knownValueFlags.has(key)) {
+      if (!KNOWN_VALUE_FLAGS.has(key)) {
         throw new OperationalError({
           code: 'INVALID_ARGS',
           whatFailed: `Unknown flag "--${key}".`,
@@ -148,15 +218,55 @@ function parseArgv(argv: readonly string[]): ParsedFlags {
           nextStep: `Provide a value after --${key}, or run \`openaccess-guard --help\`.`,
         });
       }
-      flags.set(key, next);
+      flags.set(key, validateNonBlankFlagValue(key, next));
       i += 1;
       continue;
+    }
+
+    if (token.startsWith('-') && token.length > 1) {
+      throw new OperationalError({
+        code: 'INVALID_ARGS',
+        whatFailed: `Unknown short flag "${token}".`,
+        where: 'CLI arguments',
+        nextStep: 'Use full flags (or -h / -v). Run `openaccess-guard --help` for usage.',
+      });
     }
 
     positionals.push(token);
   }
 
   return { positionals, flags };
+}
+
+function validateCommandInvocation(
+  command: string,
+  positionals: string[],
+  flags: Map<string, string>,
+): void {
+  const allowed = COMMAND_ALLOWED_FLAGS[command];
+  if (!allowed) return;
+
+  for (const key of flags.keys()) {
+    if (!allowed.has(key)) {
+      throw new OperationalError({
+        code: 'INVALID_ARGS',
+        whatFailed: `Flag "--${key}" is not supported by the "${command}" command.`,
+        where: `openaccess-guard ${command}`,
+        nextStep: 'Run `openaccess-guard --help` to see which flags belong to each command.',
+      });
+    }
+  }
+
+  const expectedCount = COMMAND_POSITIONAL_COUNTS[command];
+  if (expectedCount !== undefined && positionals.length > expectedCount) {
+    const extras = positionals.slice(expectedCount).join(' ');
+    throw new OperationalError({
+      code: 'INVALID_ARGS',
+      whatFailed: `Unexpected extra positional argument(s) for "${command}": ${extras}.`,
+      where: `openaccess-guard ${command}`,
+      nextStep: 'Run `openaccess-guard --help` to check the expected arguments.',
+    });
+  }
 }
 
 function parseTrailingSlashFlag(raw: string | undefined): TrailingSlashMode {
@@ -216,7 +326,7 @@ function resolveEffectiveSiteConfig(
 ): ManifestSite {
   const hasExplicitBasePath = flags.has('base-path');
   const hasExplicitTrailingSlash = flags.has('trailing-slash');
-  const allowMismatch = flags.has('allow-config-mismatch');
+  const allowMismatch = getBooleanFlag(flags, 'allow-config-mismatch');
 
   const explicitBasePath = hasExplicitBasePath
     ? normalizeBasePath(flags.get('base-path') ?? '/')
@@ -301,6 +411,9 @@ async function handleSnapshot(positionals: string[], flags: Map<string, string>,
     });
   }
 
+  await assertDistinctOutputPath(buildDir, outFile, 'build directory');
+  await assertRegularWritableDestination(outFile);
+
   const mergePath = flags.get('merge');
   const previousManifest = mergePath ? await readManifest(mergePath) : undefined;
   const site = resolveEffectiveSiteConfig(previousManifest?.site, mergePath, flags);
@@ -355,8 +468,16 @@ async function handleCompare(positionals: string[], flags: Map<string, string>, 
     });
   }
 
+  const outFile = flags.get('out');
+  if (outFile) {
+    // Reject path/symlink/hard-link collisions and non-regular destinations before reading or writing.
+    await assertDistinctOutputPath(baselineArg, outFile, 'baseline');
+    await assertDistinctOutputPath(candidateArg, outFile, 'candidate');
+    await assertRegularWritableDestination(outFile);
+  }
+
   const failOn = parseFailOnFlag(flags.get('fail-on'));
-  const strict = flags.has('strict');
+  const strict = getBooleanFlag(flags, 'strict');
 
   const baselineIsManifest = await isManifestFile(baselineArg);
   const baselineLoaded = baselineIsManifest ? await readManifest(baselineArg) : undefined;
@@ -387,11 +508,8 @@ async function handleCompare(positionals: string[], flags: Map<string, string>, 
       ? formatJsonReport(result)
       : formatTerminalReport(result, { color: allowColor });
 
-  const outFile = flags.get('out');
   if (outFile) {
-    const resolvedOut = path.resolve(outFile);
-    await fs.mkdir(path.dirname(resolvedOut), { recursive: true });
-    await fs.writeFile(resolvedOut, rendered, 'utf8');
+    await writeFileAtomic(outFile, rendered);
   }
 
   // Always write clean report directly to stdout (zero noise in --format json mode).
@@ -505,17 +623,28 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   try {
     const { positionals, flags } = parseArgv(argv);
 
-    if (flags.has('version')) {
+    if (getBooleanFlag(flags, 'version')) {
       io.stdout(`${TOOL_VERSION}\n`);
       return EXIT_CODES.PASS;
     }
 
-    if (flags.has('help') || positionals.length === 0) {
+    if (getBooleanFlag(flags, 'help') || positionals.length === 0) {
       io.stdout(HELP_TEXT);
       return EXIT_CODES.PASS;
     }
 
-    const command = positionals[0];
+    const command = positionals[0] ?? '';
+    if (!COMMAND_ALLOWED_FLAGS[command]) {
+      throw new OperationalError({
+        code: 'INVALID_ARGS',
+        whatFailed: `Unknown command "${command}".`,
+        where: 'CLI arguments',
+        nextStep: 'Use one of: snapshot, compare, retire, restore. Run `openaccess-guard --help` for usage.',
+      });
+    }
+
+    validateCommandInvocation(command, positionals, flags);
+
     if (command === 'snapshot') {
       return await handleSnapshot(positionals, flags, io);
     }
@@ -525,16 +654,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     if (command === 'retire') {
       return await handleRetire(positionals, flags, io);
     }
-    if (command === 'restore') {
-      return await handleRestore(positionals, flags, io);
-    }
-
-    throw new OperationalError({
-      code: 'INVALID_ARGS',
-      whatFailed: `Unknown command "${command}".`,
-      where: 'CLI arguments',
-      nextStep: 'Use one of: snapshot, compare, retire, restore. Run `openaccess-guard --help` for usage.',
-    });
+    return await handleRestore(positionals, flags, io);
   } catch (err) {
     if (err instanceof OperationalError) {
       io.stderr(`${err.formatPlain()}\n`);

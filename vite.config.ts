@@ -19,8 +19,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -36,10 +36,10 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
-        '@openaccess-guard/core': path.resolve(__dirname, 'packages/core/src/browser.ts'),
-        '@openaccess-guard/parser-static': path.resolve(__dirname, 'packages/parser-static/src/index.ts'),
-        '@openaccess-guard/reporters': path.resolve(__dirname, 'packages/reporters/src/index.ts'),
+        '@': path.resolve(import.meta.dirname, '.'),
+        '@openaccess-guard/core': path.resolve(import.meta.dirname, 'packages/core/src/browser.ts'),
+        '@openaccess-guard/parser-static': path.resolve(import.meta.dirname, 'packages/parser-static/src/index.ts'),
+        '@openaccess-guard/reporters': path.resolve(import.meta.dirname, 'packages/reporters/src/index.ts'),
       },
     },
     build: {

@@ -87,12 +87,18 @@ export function buildManifestFromVirtualFiles(
     const route = normalizeRoute(file.path, '', {
       basePath,
       trailingSlash: options.trailingSlash,
+      literalPath: true,
     });
     if (isIgnoredRoute(route, DEFAULT_CONFIG.site.ignoreRoutes)) {
       continue;
     }
 
     mapped.push({ route, sourceFile: normalizedSource });
+
+    // Match CLI precedence: keep the first deterministically sorted source file on collision.
+    if (Object.prototype.hasOwnProperty.call(routes, route)) {
+      continue;
+    }
 
     const parsed = parseStaticHtml(file.html, {
       route,
@@ -124,8 +130,11 @@ export function buildManifestFromVirtualFiles(
   }
 
   const resources: Record<string, ResourceEntry> = {};
-  for (const res of options.resources ?? []) {
-    const resKey = normalizeResourcePath(res.path, { basePath });
+  const sortedVirtualResources = [...(options.resources ?? [])].sort((a, b) =>
+    compareCodeUnits(a.path.replace(/\\/g, '/'), b.path.replace(/\\/g, '/')),
+  );
+  for (const res of sortedVirtualResources) {
+    const resKey = normalizeResourcePath(res.path, { basePath, literalPath: true });
     const hex = res.contentHash
       ? res.contentHash.replace(/^sha256:/, '')
       : sha256Hex(res.content);

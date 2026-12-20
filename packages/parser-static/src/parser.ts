@@ -144,9 +144,15 @@ function encodeSegment(segment: string): string {
   }
 }
 
+function hasBasePathPrefixLocal(urlPath: string, basePath: string): boolean {
+  if (basePath === '/') return true;
+  return urlPath === basePath || urlPath.startsWith(`${basePath}/`);
+}
+
 interface ResolvedRef {
   path: string;
   escapedRoot: boolean;
+  outsideBasePath: boolean;
 }
 
 function resolveLocalPath(rawRef: string, route: string, basePath: string): ResolvedRef {
@@ -169,15 +175,15 @@ function resolveLocalPath(rawRef: string, route: string, basePath: string): Reso
       }
     }
     const normalized = `/${stack.join('/')}`;
-    if (basePath !== '/' && !normalized.startsWith(`${basePath}/`) && normalized !== basePath) {
-      return { path: `${basePath}${normalized === '/' ? '/' : normalized}`, escapedRoot };
+    if (basePath !== '/' && !hasBasePathPrefixLocal(normalized, basePath)) {
+      return { path: normalized, escapedRoot, outsideBasePath: true };
     }
-    return { path: normalized, escapedRoot };
+    return { path: normalized, escapedRoot, outsideBasePath: false };
   }
 
   // Relative path resolved against the page's route directory (relative to basePath).
   const routeWithoutBase =
-    basePath !== '/' && route.startsWith(basePath)
+    basePath !== '/' && hasBasePathPrefixLocal(route, basePath)
       ? route.slice(basePath.length) || '/'
       : route;
 
@@ -205,7 +211,7 @@ function resolveLocalPath(rawRef: string, route: string, basePath: string): Reso
   const resolved = `/${stack.join('/')}`;
   const withBase =
     basePath !== '/' ? `${basePath}${resolved === '/' ? '/' : resolved}` : resolved;
-  return { path: withBase, escapedRoot };
+  return { path: withBase, escapedRoot, outsideBasePath: false };
 }
 
 function isResourceExt(rawPath: string, extensions: readonly string[]): boolean {
@@ -398,6 +404,8 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
         const resolved = resolveLocalPath(hrefAttr, options.route, basePath);
         if (resolved.escapedRoot) {
           traversalSet.add(hrefAttr.trim());
+        } else if (resolved.outsideBasePath) {
+          // Root-relative links outside a non-root basePath (e.g. /pricing from /docs) are out-of-mount.
         } else if (hasAttr(node, 'download') || isResourceExt(resolved.path, trackDownloads)) {
           assetSet.add(resolved.path);
         } else {
@@ -422,7 +430,7 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
           normalizedSrc = resolved.path;
           if (resolved.escapedRoot) {
             traversalSet.add(rawSrc.trim());
-          } else {
+          } else if (!resolved.outsideBasePath) {
             assetSet.add(resolved.path);
           }
         }

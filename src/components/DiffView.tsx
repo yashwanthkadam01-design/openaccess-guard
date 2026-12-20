@@ -273,7 +273,10 @@ export function DiffView({ result, onRequestRetire, onInspectRoute }: DiffViewPr
             </p>
           </div>
         ) : (
-          <ul className="min-w-0 divide-y divide-slate-200 border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+          <ul
+            key={`${result.baselineLabel}::${result.candidateLabel}::${stateFilter}`}
+            className="min-w-0 divide-y divide-slate-200 border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900"
+          >
             {filteredFindings.map((finding: Finding) => {
               const isExpanded = expandedIds.has(finding.id);
               const meta = SEVERITY_META[finding.severity];
@@ -287,7 +290,7 @@ export function DiffView({ result, onRequestRetire, onInspectRoute }: DiffViewPr
                   finding.ruleId === 'preservation/resource-removed');
 
               return (
-                <li key={finding.id} className="min-w-0 bg-white dark:bg-slate-900">
+                <li key={finding.id} className="diff-item-fade min-w-0 bg-white dark:bg-slate-900">
                   <button
                     type="button"
                     aria-expanded={isExpanded}

@@ -11,7 +11,7 @@ OpenAccess Guard is a local, deterministic differential checker for static websi
 ### Requirements
 
 - **Monorepo / development / tests:** Node.js `^22.12.0 || >=24.0.0` (required by `vitest@5.1.2`) and `npm`
-- **Standalone CLI executable (`packages/cli/dist/cli.js`):** Node.js `>=20`, zero runtime npm dependencies
+- **Tested Node versions:** Node.js 22 and Node.js 24 (the bundled CLI targets `node20` syntax with zero runtime npm dependencies, though Node 20 is not tested in CI)
 
 ### Install & Verify from Source
 
@@ -30,8 +30,14 @@ npm run build
 
 ## CLI Usage
 
+Run directly against the local built bundle (no npm publish or global install required):
+
 ```bash
-# 1. Save a Manifest v3 snapshot from a built site
+# Quick demo against bundled fixtures
+node packages/cli/dist/cli.js compare examples/before examples/broken
+node packages/cli/dist/cli.js compare examples/before examples/repair
+
+# 1. Save a Manifest v3 snapshot from a built site (extensionless paths also work)
 node packages/cli/dist/cli.js snapshot examples/before --out .openaccess-guard/manifest.json
 
 # 2. Merge a later release while preserving historical anchors and resources
@@ -41,26 +47,36 @@ node packages/cli/dist/cli.js snapshot ./dist --merge .openaccess-guard/manifest
 node packages/cli/dist/cli.js compare .openaccess-guard/manifest.json examples/broken
 node packages/cli/dist/cli.js compare .openaccess-guard/manifest.json examples/repair
 
-# 4. Machine-readable JSON output
+# 4. Stricter gating: fail CI on missing/renamed #anchor links as well as critical/high findings
+node packages/cli/dist/cli.js compare .openaccess-guard/manifest.json ./dist --fail-on critical,high,medium
+
+# 5. Machine-readable JSON output (always written to a distinct --out path, never over the baseline)
 node packages/cli/dist/cli.js compare examples/before examples/broken --format json --out report.json
 
-# 5. Explicitly retire or restore a route, anchor, or resource
+# 6. Explicitly retire or restore a route, anchor, or resource
 node packages/cli/dist/cli.js retire /fees --manifest .openaccess-guard/manifest.json --reason "Archived fee schedule" --by maintainer
 node packages/cli/dist/cli.js retire /old/ --manifest .openaccess-guard/manifest.json --reason "Replaced" --replaced-by /new/
 node packages/cli/dist/cli.js restore /fees --manifest .openaccess-guard/manifest.json --reason "Re-published" --by maintainer
 ```
 
-### Configuration Inheritance
+### Configuration Inheritance & Safety
 
-When comparing a saved `manifest.json` against a candidate build directory, `compare` automatically inherits `site.basePath` and `site.trailingSlash` from the saved manifest unless you pass explicit flags. If you pass an explicit `--base-path` or `--trailing-slash` that conflicts with the saved manifest, the CLI exits with code `2` (`CONFIG_MISMATCH`) unless you pass `--allow-config-mismatch`.
+- **Config inheritance:** When comparing a saved manifest against a candidate build directory, `compare` inherits `site.basePath` and `site.trailingSlash` from the saved manifest unless explicit flags are supplied. Explicit conflicts exit `2` (`CONFIG_MISMATCH`) unless `--allow-config-mismatch` (or `--allow-config-mismatch=true`) is passed.
+- **Strict flag validation:** Unknown flags, invalid boolean values (like `--strict=yes`), blank/whitespace-only flag values, misplaced flags across commands, and extra positional arguments exit `2`.
+- **Safe report writes:** `compare --out` refuses to overwrite the baseline or candidate (checking normalized paths, symlinks, and hard links via `dev` + `ino`), rejects non-regular targets (directories, FIFOs, sockets, device nodes), and writes atomically through a synced temporary sibling file.
+
+### Baseline Governance
+
+- **Never promote a failing baseline:** Only run `snapshot --merge` from a verified, released build after `compare` passes—never overwrite your committed baseline from a failing candidate PR.
+- **Regenerate on tool upgrades:** Fast-path SHA-256 HTML cache reuse is automatically skipped whenever `toolVersion`, `basePath`, `trailingSlash`, or `trackDownloads` differs from the previous manifest. When upgrading OpenAccess Guard to a new release, regenerate your baseline snapshot from a known published build.
 
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
 | `0` | Passed — no blocking regressions (non-blocking warnings may still be reported) |
-| `1` | Blocking regressions detected (matches `--fail-on`, default `critical,high`) |
-| `2` | Operational, input, or configuration error |
+| `1` | Blocking regressions detected (matches `--fail-on`, default `critical,high`; pass `--fail-on critical,high,medium` to gate on anchor removals and duplicate IDs) |
+| `2` | Operational, input, path-safety, or configuration error |
 
 ---
 

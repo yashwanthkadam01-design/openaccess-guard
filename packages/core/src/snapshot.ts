@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { parseStaticHtml } from '@openaccess-guard/parser-static';
 import { safeWalkBuildDir } from './fs-safe.js';
 import { buildManifestFromRoutes, compareCodeUnits } from './manifest.js';
 import {
   DEFAULT_CONFIG,
+  TOOL_VERSION,
   type Config,
   type Manifest,
   type ResourceEntry,
@@ -44,6 +46,26 @@ export interface SnapshotResult {
 function sha256Node(content: string | Uint8Array): string {
   return crypto.createHash('sha256').update(content).digest('hex');
 }
+
+function sha256FileStream(filePath: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+function normalizeExtensionKey(extensions: readonly string[]): string {
+  return [...new Set(extensions.map((ext) => ext.trim().toLowerCase()))]
+    .sort(compareCodeUnits)
+    .join('\0');
+}
+
+const DEFAULT_TRACK_DOWNLOADS_KEY = normalizeExtensionKey(
+  DEFAULT_CONFIG.modules.preservation.trackDownloads,
+);
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 
@@ -121,6 +143,14 @@ export async function createSnapshot(
   const routes: Record<string, RouteEntry> = {};
   const fileRoutePairs: Array<{ sourceFile: string; route: string }> = [];
 
+  const prevManifest = options.previousManifest;
+  const canReuseHtmlCache =
+    prevManifest !== undefined &&
+    prevManifest.toolVersion === TOOL_VERSION &&
+    normalizeBasePath(prevManifest.site.basePath) === basePath &&
+    prevManifest.site.trailingSlash === trailingSlash &&
+    normalizeExtensionKey(trackDownloads) === DEFAULT_TRACK_DOWNLOADS_KEY;
+
   let parsedFiles = 0;
   let reusedFromCache = 0;
 
@@ -131,6 +161,7 @@ export async function createSnapshot(
     const route = normalizeRoute(file.relativePath, '', {
       basePath,
       trailingSlash,
+      literalPath: true,
     });
 
     if (isIgnoredRoute(route, ignoreRoutes)) {
@@ -149,8 +180,13 @@ export async function createSnapshot(
     const html = utf8Decoder.decode(rawBytes);
     const contentHash = `sha256:${sha256Node(html)}`;
 
-    const prevEntry = options.previousManifest?.routes[route];
-    if (prevEntry && prevEntry.contentHash === contentHash && prevEntry.status === 'active') {
+    const prevEntry = prevManifest?.routes[route];
+    if (
+      canReuseHtmlCache &&
+      prevEntry &&
+      prevEntry.contentHash === contentHash &&
+      prevEntry.status === 'active'
+    ) {
       routes[route] = {
         ...prevEntry,
         sourceFile: file.relativePath,
@@ -192,16 +228,37 @@ export async function createSnapshot(
     parsedFiles += 1;
   }
 
-  // Index physical non-HTML resources (PDFs, images, docs, zips, JSON/XML, etc.).
+  // Collect every local path referenced by HTML so explicitly linked downloads are indexed
+  // even when their extension is outside the default trackDownloads list.
+  const explicitlyLinkedPaths = new Set<string>();
+  for (const entry of Object.values(routes)) {
+    for (const asset of entry.referencedAssets) {
+      explicitlyLinkedPaths.add(asset);
+    }
+    for (const refRoute of entry.referencedRoutes) {
+      explicitlyLinkedPaths.add(refRoute);
+    }
+  }
+
+  // Index physical non-HTML resources using streamed SHA-256 hashing so large files never fill RAM.
   const resources: Record<string, ResourceEntry> = {};
-  for (const file of resourceFiles) {
-    if (!hasResourceExtension(file.relativePath, trackDownloads)) {
+  const sortedResources = [...resourceFiles].sort((a, b) =>
+    compareCodeUnits(a.relativePath, b.relativePath),
+  );
+  for (const file of sortedResources) {
+    const resourcePath = normalizeResourcePath(file.relativePath, {
+      basePath,
+      literalPath: true,
+    });
+    const matchesTrackedExtension = hasResourceExtension(file.relativePath, trackDownloads, {
+      literalPath: true,
+    });
+    if (!matchesTrackedExtension && !explicitlyLinkedPaths.has(resourcePath)) {
       continue;
     }
-    const resourcePath = normalizeResourcePath(file.relativePath, { basePath });
-    const rawBytes = await fs.readFile(file.absolutePath);
-    const contentHash = `sha256:${sha256Node(rawBytes)}`;
-    const prevRes = options.previousManifest?.resources[resourcePath];
+
+    const contentHash = `sha256:${await sha256FileStream(file.absolutePath)}`;
+    const prevRes = prevManifest?.resources[resourcePath];
 
     resources[resourcePath] = {
       sourceFile: file.relativePath,

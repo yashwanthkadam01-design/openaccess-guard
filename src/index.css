@@ -61,3 +61,40 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+@keyframes diff-item-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.diff-item-fade {
+  animation: diff-item-fade-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.diff-item-fade:nth-child(2) {
+  animation-delay: 30ms;
+}
+.diff-item-fade:nth-child(3) {
+  animation-delay: 60ms;
+}
+.diff-item-fade:nth-child(4) {
+  animation-delay: 90ms;
+}
+.diff-item-fade:nth-child(5) {
+  animation-delay: 120ms;
+}
+.diff-item-fade:nth-child(6) {
+  animation-delay: 150ms;
+}
+.diff-item-fade:nth-child(7) {
+  animation-delay: 180ms;
+}
+.diff-item-fade:nth-child(n + 8) {
+  animation-delay: 210ms;
+}

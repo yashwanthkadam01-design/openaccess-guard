@@ -439,8 +439,28 @@ function suggestClosestTarget(target: string, candidates: readonly string[]): st
 
 function resolveKnownTarget(manifest: Manifest, rawTarget: string): ResolvedTarget | null {
   const trimmed = rawTarget.trim();
-  const hashIdx = trimmed.indexOf('#');
 
+  // Check resource keys first so literal filenames containing "#" (e.g. files/file#1.pdf)
+  // are matched before interpreting "#" as a route fragment delimiter.
+  if (manifest.resources[trimmed]) {
+    return { kind: 'resource', key: trimmed };
+  }
+  const normResLiteral = normalizeResourcePath(trimmed, {
+    basePath: manifest.site.basePath,
+    literalPath: true,
+  });
+  if (manifest.resources[normResLiteral]) {
+    return { kind: 'resource', key: normResLiteral };
+  }
+  const normResDecoded = normalizeResourcePath(trimmed, {
+    basePath: manifest.site.basePath,
+    literalPath: false,
+  });
+  if (manifest.resources[normResDecoded]) {
+    return { kind: 'resource', key: normResDecoded };
+  }
+
+  const hashIdx = trimmed.indexOf('#');
   if (hashIdx !== -1) {
     const rawRoute = trimmed.slice(0, hashIdx) || '/';
     const anchor = trimmed.slice(hashIdx + 1);
@@ -454,14 +474,6 @@ function resolveKnownTarget(manifest: Manifest, rawTarget: string): ResolvedTarg
       return { kind: 'anchor', key: `${routeKey}#${anchor}`, route: routeKey, anchor };
     }
     return null;
-  }
-
-  const normRes = normalizeResourcePath(trimmed, { basePath: manifest.site.basePath });
-  if (manifest.resources[trimmed]) {
-    return { kind: 'resource', key: trimmed };
-  }
-  if (manifest.resources[normRes]) {
-    return { kind: 'resource', key: normRes };
   }
 
   const normRoute = canonicalizeRouteString(trimmed, manifest.site);
