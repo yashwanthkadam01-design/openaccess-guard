@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a reproducible defect in the CLI, engine, or workbench
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal command, HTML snippet, or manifest needed to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened (including expected exit code 0, 1, or 2)?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Node v22.x, npm 10.x, Linux/macOS/Windows, openaccess-guard v0.2.1
+    validations:
+      required: true

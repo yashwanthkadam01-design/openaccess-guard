@@ -2,25 +2,35 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { OperationalError } from './errors.js';
 
-export interface WalkedHtmlFile {
+export interface WalkedFile {
   /** Absolute real path on disk */
   absolutePath: string;
   /** Relative path from rootDir using forward slashes */
   relativePath: string;
+  /** Physical file size in bytes */
+  sizeBytes: number;
 }
+
+export type WalkedHtmlFile = WalkedFile;
 
 function isInsideRoot(rootRealPath: string, candidateRealPath: string): boolean {
   const rel = path.relative(rootRealPath, candidateRealPath);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
  * Walks a static build directory securely using fs.realpath.
+ * Indexes both HTML pages and physical non-HTML resource files.
  * Rejects symlink escapes, broken symlinks, missing directories, and zero-HTML builds.
  */
 export async function safeWalkBuildDir(rootDir: string): Promise<{
   rootRealPath: string;
-  htmlFiles: WalkedHtmlFile[];
+  htmlFiles: WalkedFile[];
+  resourceFiles: WalkedFile[];
 }> {
   const resolvedInput = path.resolve(rootDir);
 
@@ -64,7 +74,8 @@ export async function safeWalkBuildDir(rootDir: string): Promise<{
   }
 
   const visitedDirs = new Set<string>([rootRealPath]);
-  const htmlFiles: WalkedHtmlFile[] = [];
+  const htmlFiles: WalkedFile[] = [];
+  const resourceFiles: WalkedFile[] = [];
 
   async function walk(currentDir: string): Promise<void> {
     let entries;
@@ -82,7 +93,7 @@ export async function safeWalkBuildDir(rootDir: string): Promise<{
       );
     }
 
-    entries.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    entries.sort((a, b) => compareCodeUnits(a.name, b.name));
 
     for (const entry of entries) {
       const fullPath = path.join(currentDir, entry.name);
@@ -144,12 +155,18 @@ export async function safeWalkBuildDir(rootDir: string): Promise<{
         continue;
       }
 
-      if (entryStat.isFile() && /\.html?$/i.test(entry.name)) {
+      if (entryStat.isFile()) {
         const relativePath = path.relative(rootRealPath, fullPath).split(path.sep).join('/');
-        htmlFiles.push({
+        const walked: WalkedFile = {
           absolutePath: realPath,
           relativePath,
-        });
+          sizeBytes: entryStat.size,
+        };
+        if (/\.html?$/i.test(entry.name)) {
+          htmlFiles.push(walked);
+        } else {
+          resourceFiles.push(walked);
+        }
       }
     }
   }
@@ -165,5 +182,5 @@ export async function safeWalkBuildDir(rootDir: string): Promise<{
     });
   }
 
-  return { rootRealPath, htmlFiles };
+  return { rootRealPath, htmlFiles, resourceFiles };
 }

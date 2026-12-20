@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { OperationalError } from './errors.js';
-import { sortManifest } from './manifest.js';
-import { ManifestSchema, type Manifest } from './schema.js';
+import { parseOrMigrateManifest } from './manifest.js';
+import { type Manifest } from './schema.js';
 
 export async function isManifestFile(targetPath: string): Promise<boolean> {
   try {
@@ -45,27 +45,13 @@ export async function readManifest(filePath: string): Promise<Manifest> {
     );
   }
 
-  const result = ManifestSchema.safeParse(parsedJson);
-  if (!result.success) {
-    const firstIssue = result.error.issues[0];
-    const issueDetail = firstIssue
-      ? `${firstIssue.path.join('.') || 'root'}: ${firstIssue.message}`
-      : 'Schema validation failed.';
-    throw new OperationalError({
-      code: 'INVALID_MANIFEST',
-      whatFailed: `Manifest does not match schemaVersion 2 (${issueDetail}).`,
-      where: filePath,
-      nextStep: 'Regenerate the manifest with `openaccess-guard snapshot <dir> --out <manifest>`.',
-    });
-  }
-
-  return sortManifest(result.data);
+  return parseOrMigrateManifest(parsedJson, filePath);
 }
 
 export async function writeManifest(filePath: string, manifest: Manifest): Promise<void> {
   const resolved = path.resolve(filePath);
   const parentDir = path.dirname(resolved);
   await fs.mkdir(parentDir, { recursive: true });
-  const sorted = sortManifest(manifest);
-  await fs.writeFile(resolved, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8');
+  const normalized = parseOrMigrateManifest(manifest, filePath);
+  await fs.writeFile(resolved, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
 }

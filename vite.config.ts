@@ -42,6 +42,26 @@ export default defineConfig(() => {
         '@openaccess-guard/reporters': path.resolve(__dirname, 'packages/reporters/src/index.ts'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+              return 'vendor-react';
+            }
+            if (id.includes('node_modules/parse5') || id.includes('node_modules/entities')) {
+              return 'vendor-parse5';
+            }
+            if (id.includes('node_modules/zod')) {
+              return 'vendor-zod';
+            }
+            if (id.includes('node_modules/lucide-react')) {
+              return 'vendor-icons';
+            }
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

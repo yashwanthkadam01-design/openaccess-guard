@@ -47,10 +47,8 @@ export function normalizeRoute(
     }
   }
 
-  // Strip leading ./ or / prefixes and collapse duplicate slashes.
   rel = rel.replace(/^\.?\//, '').replace(/\/{2,}/g, '/');
 
-  // Drop query/hash fragments if a caller passes a URL-like path.
   const hashIdx = rel.indexOf('#');
   if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
   const queryIdx = rel.indexOf('?');
@@ -68,10 +66,7 @@ export function normalizeRoute(
 
   let isIndexCollapsed = false;
   const lastSegment = resolvedSegments[resolvedSegments.length - 1];
-  if (lastSegment && lastSegment.toLowerCase() === 'index.html') {
-    resolvedSegments.pop();
-    isIndexCollapsed = true;
-  } else if (lastSegment && lastSegment.toLowerCase() === 'index.htm') {
+  if (lastSegment && (lastSegment.toLowerCase() === 'index.html' || lastSegment.toLowerCase() === 'index.htm')) {
     resolvedSegments.pop();
     isIndexCollapsed = true;
   } else if (lastSegment && /\.html?$/i.test(lastSegment)) {
@@ -100,6 +95,35 @@ export function normalizeRoute(
     return routePath === '/' ? `${basePath}/` : `${basePath}${routePath}`;
   }
   return routePath;
+}
+
+/**
+ * Normalizes a physical non-HTML asset path into its canonical URL path,
+ * respecting basePath and URL-encoding spaces/special characters consistently.
+ */
+export function normalizeResourcePath(
+  filePath: string,
+  options: { basePath?: string } = {},
+): string {
+  const basePath = normalizeBasePath(options.basePath ?? '/');
+  let rel = filePath.replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/{2,}/g, '/');
+
+  const hashIdx = rel.indexOf('#');
+  if (hashIdx !== -1) rel = rel.slice(0, hashIdx);
+  const queryIdx = rel.indexOf('?');
+  if (queryIdx !== -1) rel = rel.slice(0, queryIdx);
+
+  const segments = rel.split('/').filter((s) => s.length > 0 && s !== '.');
+  const encoded = segments.map(encodeSegment);
+  const resourcePath = `/${encoded.join('/')}`;
+
+  if (basePath !== '/') {
+    if (resourcePath === basePath || resourcePath.startsWith(`${basePath}/`)) {
+      return resourcePath;
+    }
+    return `${basePath}${resourcePath}`;
+  }
+  return resourcePath;
 }
 
 /**
@@ -207,4 +231,9 @@ export function matchesRoutePattern(route: string, pattern: string): boolean {
 
 export function isIgnoredRoute(route: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => matchesRoutePattern(route, pattern));
+}
+
+export function hasResourceExtension(rawPath: string, extensions: readonly string[]): boolean {
+  const clean = (rawPath.split('#')[0]?.split('?')[0] ?? '').toLowerCase();
+  return extensions.some((ext) => clean.endsWith(ext.toLowerCase()));
 }

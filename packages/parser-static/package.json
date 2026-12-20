@@ -1,6 +1,7 @@
 {
   "name": "@openaccess-guard/parser-static",
-  "version": "0.2.0",
+  "version": "0.2.1",
+  "private": true,
   "description": "Standards-compliant static HTML parser (parse5), SimHash content fingerprinter, and Tier 1 accessibility checks.",
   "license": "MIT",
   "type": "module",

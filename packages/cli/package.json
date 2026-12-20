@@ -1,18 +1,25 @@
 {
-  "name": "@openaccess-guard/cli",
-  "version": "0.2.0",
-  "description": "Command-line interface for OpenAccess Guard (snapshot, compare, retire).",
+  "name": "openaccess-guard",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Keep public knowledge reachable through every release. Differential checker for historical URLs, fragment anchors, downloadable resources, and accessibility regressions.",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "openaccess-guard": "./dist/cli.js"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/cli.js",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "main": "./dist/cli.js",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  }
+    ".": "./dist/cli.js"
+  },
+  "dependencies": {}
 }

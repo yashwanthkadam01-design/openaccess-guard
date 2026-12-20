@@ -1,7 +1,8 @@
 {
   "name": "@openaccess-guard/core",
-  "version": "0.2.0",
-  "description": "Core schemas, URL normalizer, manifest IO, differential engine, and deterministic fuzzy matcher for OpenAccess Guard.",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Core schemas, URL normalizer, manifest v3 ledger, physical resource inventory, differential engine, and deterministic fuzzy matcher for OpenAccess Guard.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

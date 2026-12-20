@@ -15,7 +15,11 @@ export interface OperationalErrorDetails {
     | 'SYMLINK_ESCAPE'
     | 'INVALID_MANIFEST'
     | 'INVALID_CONFIG'
-    | 'ROUTE_NOT_FOUND';
+    | 'CONFIG_MISMATCH'
+    | 'ROUTE_NOT_FOUND'
+    | 'ALREADY_RETIRED'
+    | 'NOT_RETIRED'
+    | 'INVALID_REPLACEMENT';
   whatFailed: string;
   where: string;
   nextStep: string;

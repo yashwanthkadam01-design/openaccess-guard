@@ -1,19 +1,24 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  DEFAULT_CONFIG,
   EXIT_CODES,
   OperationalError,
+  SeveritySchema,
   TOOL_VERSION,
   TrailingSlashModeSchema,
   compareManifests,
   createSnapshot,
   isManifestFile,
   mergeManifest,
+  normalizeBasePath,
   readManifest,
-  retireRouteInManifest,
+  restoreTargetInManifest,
+  retireTargetInManifest,
   writeManifest,
-  DEFAULT_CONFIG,
   type Config,
+  type ManifestSite,
+  type Severity,
   type TrailingSlashMode,
 } from '@openaccess-guard/core';
 import { formatJsonReport, formatTerminalReport } from '@openaccess-guard/reporters';
@@ -31,17 +36,23 @@ Keep public knowledge reachable through every release.
 Usage:
   openaccess-guard snapshot <dir> [--merge <manifest>] --out <manifest> [options]
   openaccess-guard compare <baseline> <candidate> [--format terminal|json] [--out <file>] [options]
-  openaccess-guard retire <route> --manifest <file> --reason "<text>" [--by <user>]
+  openaccess-guard retire <target> --manifest <file> --reason "<text>" [--by <user>] [--replaced-by <target>]
+  openaccess-guard restore <target> --manifest <file> --reason "<text>" [--by <user>]
 
 Options:
-  --base-path <path>          Site base path prefix (default: "/")
-  --trailing-slash <mode>     preserve | always | never | ignore (default: "preserve")
+  --base-path <path>          Site base path prefix (default: "/", or inherited from manifest)
+  --trailing-slash <mode>     preserve | always | never | ignore (default: "preserve", or inherited)
+  --allow-config-mismatch     Allow explicit flags that differ from a saved manifest's site config
+  --fail-on <severities>      Comma-separated severities that exit 1 (default: "critical,high")
+  --strict                    Report legacy accessibility barriers as well as new regressions
   --format <fmt>              Output format for compare: terminal | json (default: "terminal")
   --out <file>                Output file path
   --merge <manifest>          Merge snapshot into an existing manifest (keeps V1->V2->V3 history)
-  --manifest <file>           Manifest file path for retire command
-  --reason <text>             Explanation for retiring a route
-  --by <name>                 Approver name for retire tombstone
+  --manifest <file>           Manifest file path for retire/restore commands
+  --reason <text>             Explanation for retiring or restoring a target
+  --replaced-by <target>      Active replacement route/anchor/resource for retire (marks redirected)
+  --status <gone|redirected>  Retirement status when --replaced-by is omitted (default: "gone")
+  --by <name>                 Approver name for retire/restore history
   -h, --help                  Show this help text
   -v, --version               Show CLI version
 
@@ -60,6 +71,13 @@ function parseArgv(argv: readonly string[]): ParsedFlags {
   const positionals: string[] = [];
   const flags = new Map<string, string>();
 
+  const knownBooleanFlags = new Set([
+    'help',
+    'version',
+    'strict',
+    'allow-config-mismatch',
+  ]);
+
   const knownValueFlags = new Set([
     'out',
     'merge',
@@ -70,6 +88,8 @@ function parseArgv(argv: readonly string[]): ParsedFlags {
     'base-path',
     'trailing-slash',
     'status',
+    'replaced-by',
+    'fail-on',
   ]);
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -93,11 +113,23 @@ function parseArgv(argv: readonly string[]): ParsedFlags {
       if (eqIdx !== -1) {
         const key = token.slice(2, eqIdx);
         const value = token.slice(eqIdx + 1);
+        if (!knownValueFlags.has(key) && !knownBooleanFlags.has(key)) {
+          throw new OperationalError({
+            code: 'INVALID_ARGS',
+            whatFailed: `Unknown flag "--${key}".`,
+            where: 'CLI arguments',
+            nextStep: 'Run `openaccess-guard --help` to see supported options.',
+          });
+        }
         flags.set(key, value);
         continue;
       }
 
       const key = token.slice(2);
+      if (knownBooleanFlags.has(key)) {
+        flags.set(key, 'true');
+        continue;
+      }
       if (!knownValueFlags.has(key)) {
         throw new OperationalError({
           code: 'INVALID_ARGS',
@@ -141,13 +173,108 @@ function parseTrailingSlashFlag(raw: string | undefined): TrailingSlashMode {
   return parsed.data;
 }
 
-function buildConfig(basePath: string, trailingSlash: TrailingSlashMode): Config {
+function parseFailOnFlag(raw: string | undefined): Severity[] {
+  if (!raw) return [...DEFAULT_CONFIG.policy.failOn];
+  const parts = raw
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.length === 0) {
+    throw new OperationalError({
+      code: 'INVALID_ARGS',
+      whatFailed: 'Flag --fail-on cannot be empty.',
+      where: '--fail-on',
+      nextStep: 'Pass one or more of: critical, high, medium, low (comma-separated).',
+    });
+  }
+  const severities: Severity[] = [];
+  for (const part of parts) {
+    const parsed = SeveritySchema.safeParse(part);
+    if (!parsed.success) {
+      throw new OperationalError({
+        code: 'INVALID_ARGS',
+        whatFailed: `Invalid severity "${part}" in --fail-on.`,
+        where: '--fail-on',
+        nextStep: 'Use comma-separated values from: critical, high, medium, low.',
+      });
+    }
+    if (!severities.includes(parsed.data)) {
+      severities.push(parsed.data);
+    }
+  }
+  return severities;
+}
+
+/**
+ * Resolves effective site config by inheriting basePath/trailingSlash from a saved manifest
+ * unless explicitly supplied. Explicit conflicts fail with exit code 2 unless overridden.
+ */
+function resolveEffectiveSiteConfig(
+  manifestSite: ManifestSite | undefined,
+  manifestLabel: string | undefined,
+  flags: Map<string, string>,
+): ManifestSite {
+  const hasExplicitBasePath = flags.has('base-path');
+  const hasExplicitTrailingSlash = flags.has('trailing-slash');
+  const allowMismatch = flags.has('allow-config-mismatch');
+
+  const explicitBasePath = hasExplicitBasePath
+    ? normalizeBasePath(flags.get('base-path') ?? '/')
+    : undefined;
+  const explicitTrailingSlash = hasExplicitTrailingSlash
+    ? parseTrailingSlashFlag(flags.get('trailing-slash'))
+    : undefined;
+
+  if (!manifestSite) {
+    return {
+      basePath: explicitBasePath ?? '/',
+      trailingSlash: explicitTrailingSlash ?? 'preserve',
+    };
+  }
+
+  const savedBasePath = normalizeBasePath(manifestSite.basePath);
+  const savedTrailingSlash = manifestSite.trailingSlash;
+
+  if (!allowMismatch) {
+    if (explicitBasePath !== undefined && explicitBasePath !== savedBasePath) {
+      throw new OperationalError({
+        code: 'CONFIG_MISMATCH',
+        whatFailed: `Explicit --base-path "${explicitBasePath}" conflicts with saved manifest basePath "${savedBasePath}".`,
+        where: manifestLabel ?? 'manifest.json',
+        nextStep: `Omit --base-path to inherit "${savedBasePath}", regenerate the manifest with "${explicitBasePath}", or pass --allow-config-mismatch.`,
+      });
+    }
+    if (explicitTrailingSlash !== undefined && explicitTrailingSlash !== savedTrailingSlash) {
+      throw new OperationalError({
+        code: 'CONFIG_MISMATCH',
+        whatFailed: `Explicit --trailing-slash "${explicitTrailingSlash}" conflicts with saved manifest trailingSlash "${savedTrailingSlash}".`,
+        where: manifestLabel ?? 'manifest.json',
+        nextStep: `Omit --trailing-slash to inherit "${savedTrailingSlash}", regenerate the manifest with "${explicitTrailingSlash}", or pass --allow-config-mismatch.`,
+      });
+    }
+  }
+
+  return {
+    basePath: explicitBasePath ?? savedBasePath,
+    trailingSlash: explicitTrailingSlash ?? savedTrailingSlash,
+  };
+}
+
+function buildConfig(
+  site: ManifestSite,
+  options: { failOn?: Severity[]; strict?: boolean } = {},
+): Config {
   return {
     ...DEFAULT_CONFIG,
     site: {
       ...DEFAULT_CONFIG.site,
-      basePath,
-      trailingSlash,
+      basePath: site.basePath,
+      trailingSlash: site.trailingSlash,
+    },
+    policy: {
+      ...DEFAULT_CONFIG.policy,
+      mode: options.strict ? 'strict' : DEFAULT_CONFIG.policy.mode,
+      failOn: options.failOn ?? [...DEFAULT_CONFIG.policy.failOn],
     },
   };
 }
@@ -174,14 +301,15 @@ async function handleSnapshot(positionals: string[], flags: Map<string, string>,
     });
   }
 
-  const basePath = flags.get('base-path') ?? '/';
-  const trailingSlash = parseTrailingSlashFlag(flags.get('trailing-slash'));
   const mergePath = flags.get('merge');
-
   const previousManifest = mergePath ? await readManifest(mergePath) : undefined;
+  const site = resolveEffectiveSiteConfig(previousManifest?.site, mergePath, flags);
+  const config = buildConfig(site);
+
   const { manifest: freshSnapshot, stats } = await createSnapshot(buildDir, {
-    basePath,
-    trailingSlash,
+    basePath: site.basePath,
+    trailingSlash: site.trailingSlash,
+    config,
     ...(previousManifest ? { previousManifest } : {}),
   });
 
@@ -193,10 +321,13 @@ async function handleSnapshot(positionals: string[], flags: Map<string, string>,
 
   const totalRoutes = Object.keys(finalManifest.routes).length;
   const activeRoutes = Object.values(finalManifest.routes).filter((r) => r.status === 'active').length;
-  const retiredRoutes = Object.keys(finalManifest.retirements).length;
+  const activeResources = Object.values(finalManifest.resources).filter((r) => r.status === 'active').length;
+  const retiredCount = Object.values(finalManifest.retirements).filter((r) => r.active).length;
+  const collisionNote =
+    stats.collisionCount > 0 ? `, ${stats.collisionCount} route collision warning(s)` : '';
 
   io.stdout(
-    `Saved manifest to ${outFile} (${activeRoutes} active / ${totalRoutes} tracked routes, ${retiredRoutes} retired; parsed ${stats.parsedFiles}, cached ${stats.reusedFromCache}).\n`,
+    `Saved manifest to ${outFile} (${activeRoutes} active / ${totalRoutes} tracked routes, ${activeResources} resources, ${retiredCount} retired${collisionNote}; parsed ${stats.parsedFiles}, cached ${stats.reusedFromCache}).\n`,
   );
   return EXIT_CODES.PASS;
 }
@@ -224,18 +355,21 @@ async function handleCompare(positionals: string[], flags: Map<string, string>, 
     });
   }
 
-  const basePath = flags.get('base-path') ?? '/';
-  const trailingSlash = parseTrailingSlashFlag(flags.get('trailing-slash'));
-  const config = buildConfig(basePath, trailingSlash);
+  const failOn = parseFailOnFlag(flags.get('fail-on'));
+  const strict = flags.has('strict');
 
   const baselineIsManifest = await isManifestFile(baselineArg);
-  const baselineManifest = baselineIsManifest
-    ? await readManifest(baselineArg)
-    : (await createSnapshot(baselineArg, { basePath, trailingSlash, config })).manifest;
+  const baselineLoaded = baselineIsManifest ? await readManifest(baselineArg) : undefined;
+  const site = resolveEffectiveSiteConfig(baselineLoaded?.site, baselineArg, flags);
+  const config = buildConfig(site, { failOn, strict });
+
+  const baselineManifest = baselineLoaded
+    ? baselineLoaded
+    : (await createSnapshot(baselineArg, { basePath: site.basePath, trailingSlash: site.trailingSlash, config })).manifest;
 
   const { manifest: candidateManifest } = await createSnapshot(candidateArg, {
-    basePath,
-    trailingSlash,
+    basePath: site.basePath,
+    trailingSlash: site.trailingSlash,
     config,
     previousManifest: baselineManifest,
   });
@@ -266,18 +400,19 @@ async function handleCompare(positionals: string[], flags: Map<string, string>, 
 }
 
 async function handleRetire(positionals: string[], flags: Map<string, string>, io: CliIo): Promise<number> {
-  const route = positionals[1];
+  const target = positionals[1];
   const manifestPath = flags.get('manifest');
   const reason = flags.get('reason');
   const approvedBy = flags.get('by');
-  const statusRaw = flags.get('status') ?? 'gone';
+  const replacedBy = flags.get('replaced-by');
+  const statusRaw = flags.get('status') ?? (replacedBy ? 'redirected' : 'gone');
 
-  if (!route) {
+  if (!target) {
     throw new OperationalError({
       code: 'INVALID_ARGS',
-      whatFailed: 'Missing route argument for retire command.',
-      where: 'openaccess-guard retire <route> --manifest <file> --reason "<text>"',
-      nextStep: 'Pass the route to retire, e.g. `/events/2024-summit/`.',
+      whatFailed: 'Missing target argument for retire command.',
+      where: 'openaccess-guard retire <target> --manifest <file> --reason "<text>"',
+      nextStep: 'Pass the route, anchor, or resource to retire, e.g. `/events/2024-summit/`.',
     });
   }
 
@@ -290,7 +425,7 @@ async function handleRetire(positionals: string[], flags: Map<string, string>, i
     });
   }
 
-  if (!reason) {
+  if (reason === undefined) {
     throw new OperationalError({
       code: 'INVALID_ARGS',
       whatFailed: 'Missing required --reason "<text>" flag.',
@@ -309,14 +444,60 @@ async function handleRetire(positionals: string[], flags: Map<string, string>, i
   }
 
   const manifest = await readManifest(manifestPath);
-  const updated = retireRouteInManifest(manifest, route, {
+  const updated = retireTargetInManifest(manifest, target, {
     reason,
     status: statusRaw,
+    ...(approvedBy ? { approvedBy } : {}),
+    ...(replacedBy ? { replacedBy } : {}),
+  });
+  await writeManifest(manifestPath, updated);
+
+  const suffix = replacedBy ? ` -> ${replacedBy}` : '';
+  io.stdout(`Retired "${target}" in ${manifestPath} (${statusRaw}${suffix}).\n`);
+  return EXIT_CODES.PASS;
+}
+
+async function handleRestore(positionals: string[], flags: Map<string, string>, io: CliIo): Promise<number> {
+  const target = positionals[1];
+  const manifestPath = flags.get('manifest');
+  const reason = flags.get('reason');
+  const approvedBy = flags.get('by');
+
+  if (!target) {
+    throw new OperationalError({
+      code: 'INVALID_ARGS',
+      whatFailed: 'Missing target argument for restore command.',
+      where: 'openaccess-guard restore <target> --manifest <file> --reason "<text>"',
+      nextStep: 'Pass the retired route, anchor, or resource to restore.',
+    });
+  }
+
+  if (!manifestPath) {
+    throw new OperationalError({
+      code: 'INVALID_ARGS',
+      whatFailed: 'Missing required --manifest <file> flag.',
+      where: 'openaccess-guard restore',
+      nextStep: 'Specify the manifest file with `--manifest .openaccess-guard/manifest.json`.',
+    });
+  }
+
+  if (reason === undefined) {
+    throw new OperationalError({
+      code: 'INVALID_ARGS',
+      whatFailed: 'Missing required --reason "<text>" flag.',
+      where: 'openaccess-guard restore',
+      nextStep: 'Provide a clear reason, e.g. `--reason "Re-published historical guide"`.',
+    });
+  }
+
+  const manifest = await readManifest(manifestPath);
+  const updated = restoreTargetInManifest(manifest, target, {
+    reason,
     ...(approvedBy ? { approvedBy } : {}),
   });
   await writeManifest(manifestPath, updated);
 
-  io.stdout(`Retired route "${route}" in ${manifestPath} (${statusRaw}).\n`);
+  io.stdout(`Restored "${target}" to historical protection in ${manifestPath}.\n`);
   return EXIT_CODES.PASS;
 }
 
@@ -344,12 +525,15 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     if (command === 'retire') {
       return await handleRetire(positionals, flags, io);
     }
+    if (command === 'restore') {
+      return await handleRestore(positionals, flags, io);
+    }
 
     throw new OperationalError({
       code: 'INVALID_ARGS',
       whatFailed: `Unknown command "${command}".`,
       where: 'CLI arguments',
-      nextStep: 'Use one of: snapshot, compare, retire. Run `openaccess-guard --help` for usage.',
+      nextStep: 'Use one of: snapshot, compare, retire, restore. Run `openaccess-guard --help` for usage.',
     });
   } catch (err) {
     if (err instanceof OperationalError) {

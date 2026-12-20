@@ -5,6 +5,13 @@ export interface VirtualFile {
   html: string;
 }
 
+export interface VirtualResource {
+  path: string;
+  content: string;
+  sizeBytes?: number;
+  contentHash?: string;
+}
+
 export interface FixturePreset {
   id: string;
   label: string;
@@ -18,6 +25,8 @@ export interface FixturePreset {
   candidateTimestamp: string;
   baselineFiles: VirtualFile[];
   candidateFiles: VirtualFile[];
+  baselineResources?: VirtualResource[];
+  candidateResources?: VirtualResource[];
   initialRetirements?: Array<{
     route: string;
     reason: string;

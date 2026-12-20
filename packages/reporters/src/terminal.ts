@@ -47,6 +47,55 @@ function groupByRuleAndSeverity(findings: readonly Finding[]): Array<{
   return [...map.values()];
 }
 
+function renderFindingItems(
+  lines: string[],
+  items: readonly Finding[],
+  useColor: boolean,
+  isPersisting: boolean,
+): void {
+  items.forEach((finding, index) => {
+    const num = index + 1;
+    const loc = finding.location.file ? `  (${finding.location.file})` : '';
+    const stateTag = isPersisting ? paint(' [persisting]', 'dim', useColor) : '';
+    lines.push(`  ${num}. ${finding.route}${stateTag}${paint(loc, 'dim', useColor)}`);
+    lines.push(`     What:   ${finding.summary}`);
+    if (finding.affectedUsers.length > 0 && !isPersisting) {
+      lines.push(`     Impact: ${finding.affectedUsers[0]}`);
+    }
+    const anchorsAtRisk = Array.isArray(finding.evidence['anchorsAtRisk'])
+      ? (finding.evidence['anchorsAtRisk'] as string[])
+      : [];
+    if (anchorsAtRisk.length > 0) {
+      lines.push(
+        `     Risk:   ${anchorsAtRisk.length} anchor${anchorsAtRisk.length === 1 ? '' : 's'} (${anchorsAtRisk.map((a) => `#${a}`).join(', ')})`,
+      );
+    }
+
+    if (finding.suggestion.candidateRoute && finding.suggestion.score !== null) {
+      const targetLabel = finding.suggestion.candidateAnchor
+        ? `#${finding.suggestion.candidateAnchor}`
+        : finding.suggestion.candidateRoute;
+      if (finding.suggestion.matchReason === 'exact-content-hash') {
+        lines.push(
+          `     Fix (100% SHA-256 match, high): ${finding.suggestion.action.replace(finding.suggestion.candidateRoute, targetLabel)}`,
+        );
+      } else {
+        const pct = Math.round(finding.suggestion.score * 100);
+        lines.push(
+          `     Fix (${pct}% match, ${finding.suggestion.confidence}): ${finding.suggestion.action.replace(finding.suggestion.candidateRoute, targetLabel)}`,
+        );
+      }
+    } else {
+      lines.push(`     Fix:    ${finding.suggestion.action}`);
+    }
+
+    if (finding.suggestion.snippet) {
+      const fmt = finding.suggestion.snippetFormat ?? 'snippet';
+      lines.push(`     ${paint(`Snippet (${fmt}):`, 'dim', useColor)} ${finding.suggestion.snippet}`);
+    }
+  });
+}
+
 export function formatTerminalReport(
   result: CompareResult,
   options: TerminalFormatOptions = {},
@@ -57,21 +106,34 @@ export function formatTerminalReport(
 
   lines.push(paint(`OpenAccess Guard v${result.toolVersion} — Differential Check`, 'bold', useColor));
   lines.push(
-    `Baseline:  ${result.baselineLabel} (${formatNumber(summary.baselineRoutes)} routes, ${formatNumber(summary.baselineAnchors)} anchors)`,
+    `Baseline:  ${result.baselineLabel} (${formatNumber(summary.baselineRoutes)} routes, ${formatNumber(summary.baselineAnchors)} anchors, ${formatNumber(summary.baselineResources)} resources)`,
   );
   lines.push(
-    `Candidate: ${result.candidateLabel} (${formatNumber(summary.candidateRoutes)} routes, ${formatNumber(summary.candidateAnchors)} anchors)`,
+    `Candidate: ${result.candidateLabel} (${formatNumber(summary.candidateRoutes)} routes, ${formatNumber(summary.candidateAnchors)} anchors, ${formatNumber(summary.candidateResources)} resources)`,
   );
   lines.push(
     `Policy:    ${result.policy.mode} (fail on: ${result.policy.failOn.join(', ')})`,
   );
+  lines.push(
+    `Site:      basePath="${result.site.basePath}", trailingSlash="${result.site.trailingSlash}"`,
+  );
 
   const newFindings = result.findings.filter((f) => f.state === 'new');
+  const persistingFindings = result.findings.filter((f) => f.state === 'persisting-missing');
   const resolvedFindings = result.findings.filter((f) => f.state === 'resolved');
 
-  if (newFindings.length === 0) {
+  if (newFindings.length === 0 && persistingFindings.length === 0) {
     lines.push('');
     lines.push(paint('No new regressions detected.', 'green', useColor));
+  } else if (newFindings.length === 0) {
+    lines.push('');
+    lines.push(
+      paint(
+        `No new regressions in this build (${persistingFindings.length} historically missing item${persistingFindings.length === 1 ? '' : 's'} remain unprotected).`,
+        'yellow',
+        useColor,
+      ),
+    );
   } else {
     const groups = groupByRuleAndSeverity(newFindings);
     for (const group of groups) {
@@ -80,41 +142,26 @@ export function formatTerminalReport(
       lines.push(
         `${paint(`${meta.symbol} ${meta.text}`, meta.color, useColor)}  ${paint(group.ruleId, 'bold', useColor)} (${group.items.length})`,
       );
+      renderFindingItems(lines, group.items, useColor, false);
+    }
+  }
 
-      group.items.forEach((finding, index) => {
-        const num = index + 1;
-        const loc = finding.location.file ? `  (${finding.location.file})` : '';
-        lines.push(`  ${num}. ${finding.route}${paint(loc, 'dim', useColor)}`);
-        lines.push(`     What:   ${finding.summary}`);
-        if (finding.affectedUsers.length > 0) {
-          lines.push(`     Impact: ${finding.affectedUsers[0]}`);
-        }
-        const anchorsAtRisk = Array.isArray(finding.evidence['anchorsAtRisk'])
-          ? (finding.evidence['anchorsAtRisk'] as string[])
-          : [];
-        if (anchorsAtRisk.length > 0) {
-          lines.push(
-            `     Risk:   ${anchorsAtRisk.length} anchor${anchorsAtRisk.length === 1 ? '' : 's'} (${anchorsAtRisk.map((a) => `#${a}`).join(', ')})`,
-          );
-        }
-
-        if (finding.suggestion.candidateRoute && finding.suggestion.score !== null) {
-          const pct = Math.round(finding.suggestion.score * 100);
-          const targetLabel = finding.suggestion.candidateAnchor
-            ? `#${finding.suggestion.candidateAnchor}`
-            : finding.suggestion.candidateRoute;
-          lines.push(
-            `     Fix (${pct}% match, ${finding.suggestion.confidence}): ${finding.suggestion.action.replace(finding.suggestion.candidateRoute, targetLabel)}`,
-          );
-        } else {
-          lines.push(`     Fix:    ${finding.suggestion.action}`);
-        }
-
-        if (finding.suggestion.snippet) {
-          const fmt = finding.suggestion.snippetFormat ?? 'snippet';
-          lines.push(`     ${paint(`Snippet (${fmt}):`, 'dim', useColor)} ${finding.suggestion.snippet}`);
-        }
-      });
+  if (persistingFindings.length > 0) {
+    const groups = groupByRuleAndSeverity(persistingFindings);
+    lines.push('');
+    lines.push(
+      paint(
+        `Persisting historical gaps (${persistingFindings.length} carried forward, not duplicated as new):`,
+        'yellow',
+        useColor,
+      ),
+    );
+    for (const group of groups) {
+      const meta = SEVERITY_LABEL[group.severity];
+      lines.push(
+        `  ${paint(`${meta.symbol} ${meta.text}`, meta.color, useColor)}  ${paint(group.ruleId, 'bold', useColor)} (${group.items.length})`,
+      );
+      renderFindingItems(lines, group.items, useColor, true);
     }
   }
 
@@ -131,12 +178,24 @@ export function formatTerminalReport(
 
   lines.push('');
   lines.push('────────────────────────────────────────────────────────────────────');
-  const statusLine = summary.passed
-    ? paint('Result: PASSED (exit code 0)', 'green', useColor)
-    : paint('Result: FAILED (exit code 1)', 'red', useColor);
+  let statusLine: string;
+  if (!summary.passed) {
+    statusLine = paint('Result: FAILED (exit code 1)', 'red', useColor);
+  } else if (summary.warningCount > 0) {
+    statusLine = paint(
+      `Result: PASSED (exit code 0, ${summary.warningCount} non-blocking warning${summary.warningCount === 1 ? '' : 's'})`,
+      'yellow',
+      useColor,
+    );
+  } else {
+    statusLine = paint('Result: PASSED (exit code 0)', 'green', useColor);
+  }
   lines.push(statusLine);
   lines.push(
-    `  Critical: ${summary.bySeverity.critical}  |  High: ${summary.bySeverity.high}  |  Medium: ${summary.bySeverity.medium}  |  Resolved: ${summary.resolvedCount}  |  Legacy ignored: ${summary.legacyIgnoredCount}  |  Retired: ${summary.retiredCount}`,
+    `  Critical: ${summary.bySeverity.critical}  |  High: ${summary.bySeverity.high}  |  Medium: ${summary.bySeverity.medium}  |  Low: ${summary.bySeverity.low}  |  Collisions: ${summary.collisionCount}`,
+  );
+  lines.push(
+    `  Persisting missing: ${summary.persistingMissingCount}  |  Resolved: ${summary.resolvedCount}  |  Legacy ignored: ${summary.legacyIgnoredCount}  |  Retired: ${summary.retiredCount}`,
   );
   lines.push(
     paint(

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Database,
   FileCode2,
@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  retireRouteInManifest,
+  retireTargetInManifest,
   type Manifest,
   type RetirementEntry,
   type TrailingSlashMode,
@@ -24,10 +24,17 @@ import {
 import { FIXTURE_PRESETS, type VirtualFile } from './data/fixtures';
 import { buildManifestFromVirtualFiles, runBrowserComparison } from './utils/engine';
 import { DiffView } from './components/DiffView';
-import { KnowledgeVaultView } from './components/KnowledgeVaultView';
-import { LiveLabView } from './components/LiveLabView';
-import { OutputView } from './components/OutputView';
 import { RetireDialog } from './components/RetireDialog';
+
+const KnowledgeVaultView = lazy(() =>
+  import('./components/KnowledgeVaultView').then((m) => ({ default: m.KnowledgeVaultView })),
+);
+const LiveLabView = lazy(() =>
+  import('./components/LiveLabView').then((m) => ({ default: m.LiveLabView })),
+);
+const OutputView = lazy(() =>
+  import('./components/OutputView').then((m) => ({ default: m.OutputView })),
+);
 
 type NavView = 'diff' | 'vault' | 'lab' | 'output';
 
@@ -61,6 +68,7 @@ export default function App() {
     preset.baselineFiles[0]?.path ?? 'index.html',
   );
   const [retireTargetRoute, setRetireTargetRoute] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState<string>('');
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -81,6 +89,7 @@ export default function App() {
     setBasePath(next.basePath);
     setRetirements({});
     setSelectedFilePath(next.baselineFiles[0]?.path ?? 'index.html');
+    setAnnouncement(`Loaded fixture ${next.shortLabel}.`);
   }
 
   const baselineManifest: Manifest = useMemo(() => {
@@ -88,18 +97,21 @@ export default function App() {
       basePath,
       trailingSlash,
       timestamp: preset.baselineTimestamp,
+      ...(preset.baselineResources ? { resources: preset.baselineResources } : {}),
     });
     let withRetirements = built;
-    for (const [route, entry] of Object.entries(retirements)) {
-      withRetirements = retireRouteInManifest(withRetirements, route, {
+    for (const [target, entry] of Object.entries(retirements)) {
+      if (!entry.active) continue;
+      withRetirements = retireTargetInManifest(withRetirements, target, {
         reason: entry.reason,
         status: entry.status,
-        approvedAt: entry.approvedAt,
+        approvedAt: entry.retiredAt,
         ...(entry.approvedBy ? { approvedBy: entry.approvedBy } : {}),
+        ...(entry.replacedBy ? { replacedBy: entry.replacedBy } : {}),
       });
     }
     return withRetirements;
-  }, [baselineFiles, basePath, trailingSlash, preset.baselineTimestamp, retirements]);
+  }, [baselineFiles, basePath, trailingSlash, preset.baselineTimestamp, preset.baselineResources, retirements]);
 
   const candidateManifest: Manifest = useMemo(
     () =>
@@ -107,8 +119,9 @@ export default function App() {
         basePath,
         trailingSlash,
         timestamp: preset.candidateTimestamp,
+        ...(preset.candidateResources ? { resources: preset.candidateResources } : {}),
       }),
-    [candidateFiles, basePath, trailingSlash, preset.candidateTimestamp],
+    [candidateFiles, basePath, trailingSlash, preset.candidateTimestamp, preset.candidateResources],
   );
 
   const compareResult = useMemo(
@@ -128,16 +141,31 @@ export default function App() {
   );
 
   function handleConfirmRetire(payload: { route: string; reason: string; approvedBy: string }) {
+    const retiredAt = new Date().toISOString();
+    const isResource = Boolean(baselineManifest.resources[payload.route]);
     setRetirements((prev) => ({
       ...prev,
       [payload.route]: {
+        target: payload.route,
+        kind: isResource ? 'resource' : 'route',
         status: 'gone',
         reason: payload.reason,
+        retiredAt,
         approvedBy: payload.approvedBy,
-        approvedAt: new Date().toISOString().slice(0, 10),
+        active: true,
+        history: [
+          ...(prev[payload.route]?.history ?? []),
+          {
+            action: 'retired',
+            at: retiredAt,
+            reason: payload.reason,
+            by: payload.approvedBy,
+          },
+        ],
       },
     }));
     setRetireTargetRoute(null);
+    setAnnouncement(`Retired ${payload.route}.`);
   }
 
   function handleRestoreRetirement(route: string) {
@@ -146,6 +174,7 @@ export default function App() {
       delete next[route];
       return next;
     });
+    setAnnouncement(`Restored ${route} to historical protection.`);
   }
 
   function handleInspectRoute(route: string) {
@@ -181,12 +210,13 @@ export default function App() {
     if (imported[0]) {
       setSelectedFilePath(imported[0].path);
     }
+    setAnnouncement(`Imported ${imported.length} candidate HTML file(s).`);
   }
 
   const activeNavLabel = NAV_ITEMS.find((item) => item.id === activeView)?.label ?? 'Diff Report';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-[#0B1120] dark:text-slate-200">
+    <div className="min-h-screen overflow-x-clip bg-slate-50 text-slate-800 dark:bg-[#0B1120] dark:text-slate-200">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded focus:bg-slate-900 focus:px-4 focus:py-2 focus:text-sm focus:text-white dark:focus:bg-slate-100 dark:focus:text-slate-900"
@@ -194,9 +224,18 @@ export default function App() {
         Skip to main content
       </a>
 
-      <div className="flex min-h-screen">
+      {/* Screen-reader live announcement region for scan/fixture/retire updates */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement ||
+          `${compareResult.summary.blockingCount} blocking regressions, ${compareResult.summary.warningCount} warnings.`}
+      </div>
+
+      <div className="flex min-h-screen min-w-0">
         {/* Desktop Sidebar Rail */}
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-[#111827]">
+        <aside
+          aria-label="Workspace sidebar"
+          className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-[#111827]"
+        >
           <div className="flex h-14 items-center border-b border-slate-200 px-5 dark:border-slate-800">
             <span className="text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap dark:text-slate-50">
               OpenAccess Guard
@@ -247,7 +286,10 @@ export default function App() {
               onClick={() => setMobileNavOpen(false)}
               className="fixed inset-0 bg-slate-950/50"
             />
-            <aside className="relative z-50 flex w-64 flex-col bg-white shadow-xl dark:bg-[#111827]">
+            <aside
+              aria-label="Mobile navigation sidebar"
+              className="relative z-50 flex w-64 flex-col bg-white shadow-xl dark:bg-[#111827]"
+            >
               <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
                 <span className="text-base font-semibold text-slate-900 dark:text-slate-50">
                   OpenAccess Guard
@@ -292,18 +334,18 @@ export default function App() {
         {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Bar */}
-          <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex min-w-0 items-center gap-3">
+          <header className="sticky top-0 z-20 flex h-14 min-w-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:gap-4 sm:px-6 dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 aria-label="Open navigation menu"
                 onClick={() => setMobileNavOpen(true)}
-                className="rounded p-1.5 text-slate-700 hover:bg-slate-100 md:hidden dark:text-slate-200 dark:hover:bg-slate-800"
+                className="shrink-0 rounded p-1.5 text-slate-700 hover:bg-slate-100 md:hidden dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Menu className="h-5 w-5" aria-hidden="true" />
               </button>
               <div className="flex min-w-0 items-center gap-2 text-sm">
-                <span className="hidden text-slate-500 sm:inline dark:text-slate-400">
+                <span className="hidden truncate text-slate-500 sm:inline dark:text-slate-400">
                   {preset.shortLabel}
                 </span>
                 <span className="hidden text-slate-300 sm:inline dark:text-slate-700" aria-hidden="true">
@@ -315,7 +357,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDarkMode((prev) => !prev)}
@@ -331,81 +373,93 @@ export default function App() {
             </div>
           </header>
 
-          {/* Fixture Toolbar */}
-          <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-[#0B1120]">
-            <div className="mx-auto flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <label className="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium text-slate-700 sm:flex-none dark:text-slate-300">
-                  <span className="shrink-0">Fixture</span>
-                  <select
-                    value={presetId}
-                    onChange={(e) => loadPreset(e.target.value)}
-                    className="min-w-0 flex-1 truncate rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 sm:flex-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          {/* Main Workspace (contains Fixture Toolbar so every element sits inside a landmark) */}
+          <main id="main-content" className="flex min-w-0 flex-1 flex-col">
+            <section
+              aria-label="Fixture selection"
+              className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-[#0B1120]"
+            >
+              <div className="mx-auto flex max-w-6xl min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <label className="flex min-w-0 max-w-full flex-1 items-center gap-2 text-xs font-medium text-slate-700 sm:flex-none dark:text-slate-300">
+                    <span className="shrink-0">Fixture</span>
+                    <select
+                      value={presetId}
+                      onChange={(e) => loadPreset(e.target.value)}
+                      className="min-w-0 flex-1 truncate rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 sm:flex-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      {FIXTURE_PRESETS.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => loadPreset(presetId)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
-                    {FIXTURE_PRESETS.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    Reset fixture
+                  </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => loadPreset(presetId)}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Reset fixture
-                </button>
+                <p className="min-w-0 max-w-xl text-xs text-slate-600 break-words dark:text-slate-400">
+                  {preset.description}
+                </p>
               </div>
+            </section>
 
-              <p className="max-w-xl text-xs text-slate-600 dark:text-slate-400">
-                {preset.description}
-              </p>
+            <div className="mx-auto w-full max-w-6xl min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8">
+              {activeView === 'diff' && (
+                <DiffView
+                  result={compareResult}
+                  onRequestRetire={(route) => setRetireTargetRoute(route)}
+                  onInspectRoute={handleInspectRoute}
+                />
+              )}
+
+              <Suspense
+                fallback={
+                  <div className="border border-slate-200 bg-white px-4 py-8 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                    Loading view...
+                  </div>
+                }
+              >
+                {activeView === 'vault' && (
+                  <KnowledgeVaultView
+                    manifest={baselineManifest}
+                    candidateRoutes={candidateRouteSet}
+                    onRequestRetire={(route) => setRetireTargetRoute(route)}
+                    onRestoreRetirement={handleRestoreRetirement}
+                  />
+                )}
+
+                {activeView === 'lab' && (
+                  <LiveLabView
+                    baselineFiles={baselineFiles}
+                    candidateFiles={candidateFiles}
+                    selectedFilePath={selectedFilePath}
+                    trailingSlash={trailingSlash}
+                    basePath={basePath}
+                    onSelectFilePath={setSelectedFilePath}
+                    onUpdateBaselineHtml={(filePath, html) =>
+                      updateFileHtml(baselineFiles, setBaselineFiles, filePath, html)
+                    }
+                    onUpdateCandidateHtml={(filePath, html) =>
+                      updateFileHtml(candidateFiles, setCandidateFiles, filePath, html)
+                    }
+                    onChangeTrailingSlash={setTrailingSlash}
+                    onChangeBasePath={setBasePath}
+                    onImportCandidateFiles={handleImportCandidateFiles}
+                  />
+                )}
+
+                {activeView === 'output' && <OutputView result={compareResult} />}
+              </Suspense>
             </div>
-          </div>
-
-          {/* Main Workspace */}
-          <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-            {activeView === 'diff' && (
-              <DiffView
-                result={compareResult}
-                onRequestRetire={(route) => setRetireTargetRoute(route)}
-                onInspectRoute={handleInspectRoute}
-              />
-            )}
-
-            {activeView === 'vault' && (
-              <KnowledgeVaultView
-                manifest={baselineManifest}
-                candidateRoutes={candidateRouteSet}
-                onRequestRetire={(route) => setRetireTargetRoute(route)}
-                onRestoreRetirement={handleRestoreRetirement}
-              />
-            )}
-
-            {activeView === 'lab' && (
-              <LiveLabView
-                baselineFiles={baselineFiles}
-                candidateFiles={candidateFiles}
-                selectedFilePath={selectedFilePath}
-                trailingSlash={trailingSlash}
-                basePath={basePath}
-                onSelectFilePath={setSelectedFilePath}
-                onUpdateBaselineHtml={(filePath, html) =>
-                  updateFileHtml(baselineFiles, setBaselineFiles, filePath, html)
-                }
-                onUpdateCandidateHtml={(filePath, html) =>
-                  updateFileHtml(candidateFiles, setCandidateFiles, filePath, html)
-                }
-                onChangeTrailingSlash={setTrailingSlash}
-                onChangeBasePath={setBasePath}
-                onImportCandidateFiles={handleImportCandidateFiles}
-              />
-            )}
-
-            {activeView === 'output' && <OutputView result={compareResult} />}
           </main>
         </div>
       </div>

@@ -6,32 +6,48 @@ type Node = DefaultTreeAdapterMap['node'];
 type Element = DefaultTreeAdapterMap['element'];
 type TextNode = DefaultTreeAdapterMap['textNode'];
 
-/**
- * Tags whose descendants must NEVER be scanned for real anchors, links, images, or body text.
- * (HTML5 template content lives in an inert document fragment; script/style/noscript are non-rendered.)
- */
 const IGNORED_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'template']);
-
-/** Layout chrome excluded from SimHash so navbar/footer edits don't hurt page-move similarity. */
 const CHROME_TAGS = new Set(['nav', 'header', 'footer', 'script', 'style', 'noscript', 'template']);
-
 const LANDMARK_TAGS = new Set(['main', 'article', 'section', 'header', 'footer', 'nav', 'aside', 'form']);
 
-const DEFAULT_DOWNLOAD_EXTENSIONS = [
+const DEFAULT_RESOURCE_EXTENSIONS = [
   '.pdf',
-  '.zip',
-  '.csv',
+  '.doc',
   '.docx',
+  '.xls',
   '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.csv',
+  '.tsv',
+  '.zip',
+  '.tar.gz',
+  '.gz',
   '.epub',
+  '.svg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.avif',
+  '.gif',
+  '.json',
+  '.xml',
 ] as const;
 
 export interface ParseHtmlOptions {
   route: string;
   sourceFile: string;
+  basePath?: string;
   trackDownloads?: readonly string[];
   computeHash?: (html: string) => string;
   timestamp?: string;
+}
+
+export interface HistoricalAnchorInit {
+  firstSeen: string;
+  lastSeen: string;
+  status: 'active';
 }
 
 export interface ParsedPageData {
@@ -43,13 +59,23 @@ export interface ParsedPageData {
   lang: string | null;
   canonical: string | null;
   robotsNoIndex: boolean;
+  /** Latest snapshot anchors (case-sensitive). */
   anchors: string[];
+  currentAnchors: string[];
+  historicalAnchors: Record<string, HistoricalAnchorInit>;
   duplicateIds: string[];
   assets: string[];
+  referencedAssets: string[];
+  referencedRoutes: string[];
+  traversalReferences: string[];
   a11yFingerprints: Record<string, number>;
   firstSeen: string;
   lastSeen: string;
   status: 'active';
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function isElement(node: Node): node is Element {
@@ -93,44 +119,98 @@ function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function normalizeAssetSrc(rawSrc: string, route: string): string {
-  const trimmed = rawSrc.trim();
-  if (!trimmed) return '(empty-src)';
-  if (trimmed.startsWith('data:')) return 'data:inline';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('//')) return trimmed;
+function normalizeBasePathLocal(raw = '/'): string {
+  const trimmed = raw.trim().replace(/\\/g, '/');
+  if (!trimmed || trimmed === '/') return '/';
+  const lead = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return lead.replace(/\/+$/, '') || '/';
+}
 
-  const withoutHash = trimmed.split('#')[0] ?? trimmed;
-  const withoutQuery = withoutHash.split('?')[0] ?? withoutHash;
+function isExternalOrSpecialHref(raw: string): boolean {
+  const trimmed = raw.trim();
+  return (
+    trimmed.length === 0 ||
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('//') ||
+    /^(https?:|mailto:|tel:|data:|javascript:|blob:)/i.test(trimmed)
+  );
+}
 
-  if (withoutQuery.startsWith('/')) {
-    return withoutQuery.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+function encodeSegment(segment: string): string {
+  try {
+    return encodeURIComponent(decodeURIComponent(segment));
+  } catch {
+    return encodeURIComponent(segment);
+  }
+}
+
+interface ResolvedRef {
+  path: string;
+  escapedRoot: boolean;
+}
+
+function resolveLocalPath(rawRef: string, route: string, basePath: string): ResolvedRef {
+  const cleaned = rawRef
+    .trim()
+    .replace(/\\/g, '/')
+    .split('#')[0]!
+    .split('?')[0]!;
+
+  if (cleaned.startsWith('/')) {
+    const stack: string[] = [];
+    let escapedRoot = false;
+    for (const seg of cleaned.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') {
+        if (stack.length === 0) escapedRoot = true;
+        else stack.pop();
+      } else {
+        stack.push(encodeSegment(seg));
+      }
+    }
+    const normalized = `/${stack.join('/')}`;
+    if (basePath !== '/' && !normalized.startsWith(`${basePath}/`) && normalized !== basePath) {
+      return { path: `${basePath}${normalized === '/' ? '/' : normalized}`, escapedRoot };
+    }
+    return { path: normalized, escapedRoot };
   }
 
-  // Resolve relative asset path against the page's route directory.
-  const baseDir = route.endsWith('/')
-    ? route
-    : route.slice(0, route.lastIndexOf('/') + 1) || '/';
-  const combined = `${baseDir}${withoutQuery}`.replace(/\\/g, '/');
+  // Relative path resolved against the page's route directory (relative to basePath).
+  const routeWithoutBase =
+    basePath !== '/' && route.startsWith(basePath)
+      ? route.slice(basePath.length) || '/'
+      : route;
+
+  const baseDir = routeWithoutBase.endsWith('/')
+    ? routeWithoutBase
+    : routeWithoutBase.slice(0, routeWithoutBase.lastIndexOf('/') + 1) || '/';
+
+  const combined = `${baseDir}${cleaned}`.replace(/\/{2,}/g, '/');
   const stack: string[] = [];
+  let escapedRoot = false;
+
   for (const seg of combined.split('/')) {
     if (!seg || seg === '.') continue;
     if (seg === '..') {
-      stack.pop();
+      if (stack.length === 0) {
+        escapedRoot = true;
+      } else {
+        stack.pop();
+      }
     } else {
-      stack.push(seg);
+      stack.push(encodeSegment(seg));
     }
   }
-  return `/${stack.join('/')}`;
+
+  const resolved = `/${stack.join('/')}`;
+  const withBase =
+    basePath !== '/' ? `${basePath}${resolved === '/' ? '/' : resolved}` : resolved;
+  return { path: withBase, escapedRoot };
 }
 
-function isDownloadHref(rawHref: string, extensions: readonly string[]): boolean {
-  const trimmed = rawHref.trim();
-  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('mailto:') || trimmed.startsWith('tel:') || trimmed.startsWith('javascript:')) {
-    return false;
-  }
-  const clean = (trimmed.split('#')[0]?.split('?')[0] ?? '').toLowerCase();
-  return extensions.some((ext) => clean.endsWith(ext.toLowerCase()));
+function isResourceExt(rawPath: string, extensions: readonly string[]): boolean {
+  const lower = rawPath.toLowerCase();
+  return extensions.some((ext) => lower.endsWith(ext.toLowerCase()));
 }
 
 function hasOtherAccessibleName(interactiveEl: Element, targetImg: Element): boolean {
@@ -156,7 +236,6 @@ function hasOtherAccessibleName(interactiveEl: Element, targetImg: Element): boo
       const alt = getAttr(node, 'alt');
       if (alt && alt.trim().length > 0) {
         foundOtherLabel = true;
-        return;
       }
       return;
     }
@@ -210,12 +289,14 @@ function incrementFingerprint(map: Record<string, number>, key: string): void {
 }
 
 /**
- * Parses HTML with parse5 (HTML5 spec-compliant) and extracts preservation anchors,
- * discoverability metadata, download references, 64-bit SimHash, and Tier 1 a11y fingerprints.
+ * Parses HTML with parse5 (HTML5 spec-compliant) and extracts anchors,
+ * local resource & route references (with traversal detection), metadata,
+ * 64-bit SimHash, and Tier 1 accessibility fingerprints.
  */
 export function parseStaticHtml(html: string, options: ParseHtmlOptions): ParsedPageData {
   const doc = parse(html);
-  const trackDownloads = options.trackDownloads ?? DEFAULT_DOWNLOAD_EXTENSIONS;
+  const trackDownloads = options.trackDownloads ?? DEFAULT_RESOURCE_EXTENSIONS;
+  const basePath = normalizeBasePathLocal(options.basePath ?? '/');
   const hashFn = options.computeHash ?? sha256Hex;
   const timestamp = options.timestamp ?? new Date().toISOString();
 
@@ -230,6 +311,8 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
   const anchorSet = new Set<string>();
   const idCounts = new Map<string, number>();
   const assetSet = new Set<string>();
+  const routeRefSet = new Set<string>();
+  const traversalSet = new Set<string>();
   const a11yFingerprints: Record<string, number> = {};
   const bodyChunks: string[] = [];
 
@@ -257,8 +340,6 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
     }
 
     const tag = node.tagName.toLowerCase();
-
-    // Never descend into inert <template> content or raw <script>/<style>/<noscript>.
     if (inIgnoredSubtree || IGNORED_CONTENT_TAGS.has(tag)) {
       return;
     }
@@ -297,10 +378,8 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
     const nextLandmark = detectLandmarkRole(node) ?? currentLandmark;
     const nextInBody = inBody || tag === 'body';
     const nextInChrome = inChromeSubtree || CHROME_TAGS.has(tag);
-    const nextInteractive =
-      tag === 'a' || tag === 'button' ? node : interactiveParent;
+    const nextInteractive = tag === 'a' || tag === 'button' ? node : interactiveParent;
 
-    // Collect HTML5 case-sensitive `id` attributes (and track duplicate IDs).
     const idVal = getAttr(node, 'id');
     if (idVal !== null && idVal.trim().length > 0) {
       const cleanId = idVal.trim();
@@ -308,7 +387,6 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
       idCounts.set(cleanId, (idCounts.get(cleanId) ?? 0) + 1);
     }
 
-    // Legacy `<a name="...">` named anchors (case-sensitive).
     if (tag === 'a') {
       const nameAttr = getAttr(node, 'name');
       if (nameAttr !== null && nameAttr.trim().length > 0) {
@@ -316,29 +394,47 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
       }
 
       const hrefAttr = getAttr(node, 'href');
-      if (hrefAttr && (hasAttr(node, 'download') || isDownloadHref(hrefAttr, trackDownloads))) {
-        if (!/^data:/i.test(hrefAttr.trim())) {
-          assetSet.add(normalizeAssetSrc(hrefAttr, options.route));
+      if (hrefAttr && !isExternalOrSpecialHref(hrefAttr)) {
+        const resolved = resolveLocalPath(hrefAttr, options.route, basePath);
+        if (resolved.escapedRoot) {
+          traversalSet.add(hrefAttr.trim());
+        } else if (hasAttr(node, 'download') || isResourceExt(resolved.path, trackDownloads)) {
+          assetSet.add(resolved.path);
+        } else {
+          // Strip .html/index.html for internal route reference tracking.
+          let routeTarget = resolved.path;
+          routeTarget = routeTarget.replace(/\/index\.html?$/i, '/').replace(/\.html?$/i, '');
+          routeRefSet.add(routeTarget || '/');
         }
       }
     }
 
     if (tag === 'img') {
       const rawSrc = getAttr(node, 'src');
-      const normalizedSrc = rawSrc ? normalizeAssetSrc(rawSrc, options.route) : '(missing-src)';
-      if (rawSrc && !rawSrc.trim().startsWith('data:')) {
-        assetSet.add(normalizedSrc);
+      let normalizedSrc = '(missing-src)';
+      if (rawSrc && rawSrc.trim().length > 0) {
+        if (rawSrc.trim().startsWith('data:')) {
+          normalizedSrc = 'data:inline';
+        } else if (/^(https?:)?\/\//i.test(rawSrc.trim())) {
+          normalizedSrc = rawSrc.trim();
+        } else {
+          const resolved = resolveLocalPath(rawSrc, options.route, basePath);
+          normalizedSrc = resolved.path;
+          if (resolved.escapedRoot) {
+            traversalSet.add(rawSrc.trim());
+          } else {
+            assetSet.add(resolved.path);
+          }
+        }
       }
 
       const hasAltAttr = hasAttr(node, 'alt');
       const altValue = getAttr(node, 'alt');
 
       if (!hasAltAttr) {
-        // Missing alt attribute is always flagged.
         const fp = `a11y/img-alt-absent::${nextLandmark}::img::${normalizedSrc}`;
         incrementFingerprint(a11yFingerprints, fp);
       } else if (altValue !== null && altValue.trim() === '' && interactiveParent) {
-        // Decorative alt="" is valid EXCEPT when the image is the sole content of an interactive link/button.
         if (!hasOtherAccessibleName(interactiveParent, node)) {
           const fp = `a11y/img-alt-absent::${nextLandmark}::img::${normalizedSrc}`;
           incrementFingerprint(a11yFingerprints, fp);
@@ -363,10 +459,20 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
     }
   }
 
-  const compareStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const anchors = [...anchorSet].sort(compareStr);
-  const assets = [...assetSet].sort(compareStr);
-  duplicateIds.sort(compareStr);
+  const currentAnchors = [...anchorSet].sort(compareCodeUnits);
+  const historicalAnchors: Record<string, HistoricalAnchorInit> = {};
+  for (const anchor of currentAnchors) {
+    historicalAnchors[anchor] = {
+      firstSeen: timestamp,
+      lastSeen: timestamp,
+      status: 'active',
+    };
+  }
+
+  const referencedAssets = [...assetSet].sort(compareCodeUnits);
+  const referencedRoutes = [...routeRefSet].sort(compareCodeUnits);
+  const traversalReferences = [...traversalSet].sort(compareCodeUnits);
+  duplicateIds.sort(compareCodeUnits);
 
   const simHash = computeSimHash(bodyChunks.join(' '));
 
@@ -379,9 +485,14 @@ export function parseStaticHtml(html: string, options: ParseHtmlOptions): Parsed
     lang,
     canonical,
     robotsNoIndex,
-    anchors,
+    anchors: currentAnchors,
+    currentAnchors,
+    historicalAnchors,
     duplicateIds,
-    assets,
+    assets: referencedAssets,
+    referencedAssets,
+    referencedRoutes,
+    traversalReferences,
     a11yFingerprints,
     firstSeen: timestamp,
     lastSeen: timestamp,

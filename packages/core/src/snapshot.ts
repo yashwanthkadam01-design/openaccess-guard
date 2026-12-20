@@ -2,15 +2,23 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { parseStaticHtml } from '@openaccess-guard/parser-static';
 import { safeWalkBuildDir } from './fs-safe.js';
-import { buildManifestFromRoutes } from './manifest.js';
+import { buildManifestFromRoutes, compareCodeUnits } from './manifest.js';
 import {
   DEFAULT_CONFIG,
   type Config,
   type Manifest,
+  type ResourceEntry,
+  type RouteCollision,
   type RouteEntry,
   type TrailingSlashMode,
 } from './schema.js';
-import { isIgnoredRoute, normalizeBasePath, normalizeRoute } from './url.js';
+import {
+  hasResourceExtension,
+  isIgnoredRoute,
+  normalizeBasePath,
+  normalizeResourcePath,
+  normalizeRoute,
+} from './url.js';
 
 export interface SnapshotOptions {
   basePath?: string;
@@ -28,19 +36,75 @@ export interface SnapshotResult {
     totalFiles: number;
     parsedFiles: number;
     reusedFromCache: number;
+    resourceFiles: number;
+    collisionCount: number;
   };
 }
 
-function sha256Node(content: string): string {
-  return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+function sha256Node(content: string | Uint8Array): string {
+  return crypto.createHash('sha256').update(content).digest('hex');
 }
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 
 /**
- * Scans a static build directory securely and produces a Manifest v2 snapshot.
- * Fast-path: when a file's SHA-256 matches the previous manifest, reuses the cached route entry
- * without re-parsing its DOM.
+ * Detects exact normalized collisions (e.g. guide.html + guide/index.html under trailingSlash: never)
+ * AND cross-platform case-insensitive collisions (e.g. Guide.html + guide.html).
+ */
+export function detectRouteCollisions(
+  fileRoutePairs: ReadonlyArray<{ sourceFile: string; route: string }>,
+): RouteCollision[] {
+  const exactMap = new Map<string, string[]>();
+  const lowerMap = new Map<string, Set<string>>();
+  const lowerFiles = new Map<string, string[]>();
+
+  for (const { sourceFile, route } of fileRoutePairs) {
+    const exactList = exactMap.get(route) ?? [];
+    exactList.push(sourceFile);
+    exactMap.set(route, exactList);
+
+    const lower = route.toLowerCase();
+    const variantSet = lowerMap.get(lower) ?? new Set<string>();
+    variantSet.add(route);
+    lowerMap.set(lower, variantSet);
+
+    const fileList = lowerFiles.get(lower) ?? [];
+    fileList.push(sourceFile);
+    lowerFiles.set(lower, fileList);
+  }
+
+  const collisions: RouteCollision[] = [];
+  for (const [route, files] of exactMap.entries()) {
+    if (files.length > 1) {
+      collisions.push({
+        route,
+        kind: 'exact',
+        sourceFiles: [...new Set(files)].sort(compareCodeUnits),
+      });
+    }
+  }
+
+  for (const [lower, variants] of lowerMap.entries()) {
+    if (variants.size > 1) {
+      const files = [...new Set(lowerFiles.get(lower) ?? [])].sort(compareCodeUnits);
+      const canonical = [...variants].sort(compareCodeUnits)[0] ?? lower;
+      collisions.push({
+        route: canonical,
+        kind: 'case-insensitive',
+        sourceFiles: files,
+      });
+    }
+  }
+
+  return collisions.sort((a, b) => {
+    const r = compareCodeUnits(a.route, b.route);
+    return r !== 0 ? r : compareCodeUnits(a.kind, b.kind);
+  });
+}
+
+/**
+ * Scans a static build directory securely and produces a Manifest v3 snapshot
+ * with physical resource inventory, route collision detection, and SHA-256 fast-path caching.
  */
 export async function createSnapshot(
   buildDir: string,
@@ -53,19 +117,31 @@ export async function createSnapshot(
   const ignoreRoutes = options.ignoreRoutes ?? cfg.site.ignoreRoutes;
   const timestamp = options.timestamp ?? new Date().toISOString();
 
-  const { htmlFiles } = await safeWalkBuildDir(buildDir);
+  const { htmlFiles, resourceFiles } = await safeWalkBuildDir(buildDir);
   const routes: Record<string, RouteEntry> = {};
+  const fileRoutePairs: Array<{ sourceFile: string; route: string }> = [];
 
   let parsedFiles = 0;
   let reusedFromCache = 0;
 
-  for (const file of htmlFiles) {
+  // Deterministic order across OSes so collision resolution never depends on filesystem order.
+  const sortedHtml = [...htmlFiles].sort((a, b) => compareCodeUnits(a.relativePath, b.relativePath));
+
+  for (const file of sortedHtml) {
     const route = normalizeRoute(file.relativePath, '', {
       basePath,
       trailingSlash,
     });
 
     if (isIgnoredRoute(route, ignoreRoutes)) {
+      continue;
+    }
+
+    fileRoutePairs.push({ sourceFile: file.relativePath, route });
+
+    // Preserve first deterministic file when colliding; collision itself is reported as HIGH finding.
+    if (Object.prototype.hasOwnProperty.call(routes, route)) {
+      parsedFiles += 1;
       continue;
     }
 
@@ -88,14 +164,27 @@ export async function createSnapshot(
     const parsed = parseStaticHtml(html, {
       route,
       sourceFile: file.relativePath,
+      basePath,
       trackDownloads,
-      computeHash: sha256Node,
+      computeHash: (s) => sha256Node(s),
       timestamp,
     });
 
     routes[route] = {
-      ...parsed,
+      sourceFile: parsed.sourceFile,
       contentHash,
+      simHash: parsed.simHash,
+      title: parsed.title,
+      h1: parsed.h1,
+      lang: parsed.lang,
+      canonical: parsed.canonical,
+      robotsNoIndex: parsed.robotsNoIndex,
+      currentAnchors: parsed.currentAnchors,
+      historicalAnchors: parsed.historicalAnchors,
+      referencedAssets: parsed.referencedAssets,
+      referencedRoutes: parsed.referencedRoutes,
+      traversalReferences: parsed.traversalReferences,
+      a11yFingerprints: parsed.a11yFingerprints,
       firstSeen: prevEntry?.firstSeen ?? timestamp,
       lastSeen: timestamp,
       status: 'active',
@@ -103,10 +192,34 @@ export async function createSnapshot(
     parsedFiles += 1;
   }
 
+  // Index physical non-HTML resources (PDFs, images, docs, zips, JSON/XML, etc.).
+  const resources: Record<string, ResourceEntry> = {};
+  for (const file of resourceFiles) {
+    if (!hasResourceExtension(file.relativePath, trackDownloads)) {
+      continue;
+    }
+    const resourcePath = normalizeResourcePath(file.relativePath, { basePath });
+    const rawBytes = await fs.readFile(file.absolutePath);
+    const contentHash = `sha256:${sha256Node(rawBytes)}`;
+    const prevRes = options.previousManifest?.resources[resourcePath];
+
+    resources[resourcePath] = {
+      sourceFile: file.relativePath,
+      sizeBytes: file.sizeBytes,
+      contentHash,
+      firstSeen: prevRes?.firstSeen ?? timestamp,
+      lastSeen: timestamp,
+      status: 'active',
+    };
+  }
+
+  const collisions = detectRouteCollisions(fileRoutePairs);
   const manifest = buildManifestFromRoutes(
     routes,
     { basePath, trailingSlash },
     timestamp,
+    resources,
+    collisions,
   );
 
   return {
@@ -115,6 +228,8 @@ export async function createSnapshot(
       totalFiles: htmlFiles.length,
       parsedFiles,
       reusedFromCache,
+      resourceFiles: Object.keys(resources).length,
+      collisionCount: collisions.length,
     },
   };
 }

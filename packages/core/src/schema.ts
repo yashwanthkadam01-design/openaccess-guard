@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 2 as const;
-export const TOOL_VERSION = '0.2.0';
+export const SCHEMA_VERSION = 3 as const;
+export const TOOL_VERSION = '0.2.1';
 
 export const TrailingSlashModeSchema = z.enum([
   'preserve',
@@ -22,25 +22,74 @@ export const CategorySchema = z.enum([
 ]);
 export type Category = z.infer<typeof CategorySchema>;
 
-export const FindingStateSchema = z.enum(['new', 'resolved', 'legacy']);
+export const FindingStateSchema = z.enum([
+  'new',
+  'persisting-missing',
+  'resolved',
+  'legacy',
+]);
 export type FindingState = z.infer<typeof FindingStateSchema>;
 
-export const RouteStatusSchema = z.enum(['active', 'removed', 'retired']);
-export type RouteStatus = z.infer<typeof RouteStatusSchema>;
+export const ItemStatusSchema = z.enum(['active', 'missing', 'retired']);
+export type ItemStatus = z.infer<typeof ItemStatusSchema>;
 
-export const RetirementSchema = z.object({
-  status: z.enum(['gone', 'redirected']),
-  reason: z.string().min(1, 'Retirement reason cannot be empty.'),
-  approvedBy: z.string().min(1).optional(),
-  approvedAt: z.string().min(1),
-  replacementRoute: z.string().min(1).optional(),
+export const HistoricalAnchorRecordSchema = z.object({
+  firstSeen: z.string().min(1),
+  lastSeen: z.string().min(1),
+  status: ItemStatusSchema,
+  missingSince: z.string().min(1).optional(),
+  retiredAt: z.string().min(1).optional(),
+  retiredReason: z.string().min(1).optional(),
+  aliasedTo: z.string().min(1).optional(),
 });
-export type RetirementEntry = z.infer<typeof RetirementSchema>;
+export type HistoricalAnchorRecord = z.infer<typeof HistoricalAnchorRecordSchema>;
+
+export const RetirementHistoryEntrySchema = z.object({
+  action: z.enum(['retired', 'restored']),
+  at: z.string().min(1),
+  reason: z.string().min(1),
+  by: z.string().min(1).optional(),
+});
+export type RetirementHistoryEntry = z.infer<typeof RetirementHistoryEntrySchema>;
+
+export const RetirementRecordSchema = z.object({
+  target: z.string().min(1),
+  kind: z.enum(['route', 'anchor', 'resource']),
+  status: z.enum(['gone', 'redirected']),
+  reason: z.string().min(1),
+  retiredAt: z.string().min(1),
+  approvedBy: z.string().min(1).optional(),
+  replacedBy: z.string().min(1).optional(),
+  active: z.boolean().default(true),
+  history: z.array(RetirementHistoryEntrySchema).default([]),
+});
+export type RetirementEntry = z.infer<typeof RetirementRecordSchema>;
+
+export const RouteCollisionSchema = z.object({
+  route: z.string().min(1),
+  kind: z.enum(['exact', 'case-insensitive']),
+  sourceFiles: z.array(z.string().min(1)),
+});
+export type RouteCollision = z.infer<typeof RouteCollisionSchema>;
+
+export const ResourceEntrySchema = z.object({
+  sourceFile: z.string().min(1),
+  sizeBytes: z.number().int().nonnegative(),
+  contentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  firstSeen: z.string().min(1),
+  lastSeen: z.string().min(1),
+  status: ItemStatusSchema,
+  missingSince: z.string().min(1).optional(),
+  retiredAt: z.string().min(1).optional(),
+  retiredReason: z.string().min(1).optional(),
+});
+export type ResourceEntry = z.infer<typeof ResourceEntrySchema>;
 
 export const RouteEntrySchema = z.object({
   firstSeen: z.string().min(1),
   lastSeen: z.string().min(1),
-  status: RouteStatusSchema,
+  status: ItemStatusSchema,
+  missingSince: z.string().min(1).optional(),
   sourceFile: z.string().min(1),
   contentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   simHash: z.string().regex(/^[a-f0-9]{16}$/),
@@ -49,9 +98,11 @@ export const RouteEntrySchema = z.object({
   lang: z.string().nullable(),
   canonical: z.string().nullable(),
   robotsNoIndex: z.boolean(),
-  anchors: z.array(z.string()),
-  duplicateIds: z.array(z.string()),
-  assets: z.array(z.string()),
+  currentAnchors: z.array(z.string()),
+  historicalAnchors: z.record(z.string(), HistoricalAnchorRecordSchema),
+  referencedAssets: z.array(z.string()),
+  referencedRoutes: z.array(z.string()).default([]),
+  traversalReferences: z.array(z.string()).default([]),
   a11yFingerprints: z.record(z.string(), z.number().int().nonnegative()),
 });
 export type RouteEntry = z.infer<typeof RouteEntrySchema>;
@@ -75,10 +126,54 @@ export const ManifestSchema = z.object({
   toolVersion: z.string().min(1),
   site: ManifestSiteSchema,
   routes: z.record(z.string(), RouteEntrySchema),
+  resources: z.record(z.string(), ResourceEntrySchema).default({}),
+  collisions: z.array(RouteCollisionSchema).default([]),
   historicalRedirects: z.record(z.string(), HistoricalRedirectSchema),
-  retirements: z.record(z.string(), RetirementSchema),
+  retirements: z.record(z.string(), RetirementRecordSchema),
 });
 export type Manifest = z.infer<typeof ManifestSchema>;
+
+// Legacy schemaVersion 2 schema retained strictly for read-time migration.
+export const LegacyManifestV2Schema = z.object({
+  schemaVersion: z.literal(2),
+  generatedAt: z.string().min(1),
+  toolVersion: z.string().min(1),
+  site: ManifestSiteSchema,
+  routes: z.record(
+    z.string(),
+    z.object({
+      firstSeen: z.string().min(1),
+      lastSeen: z.string().min(1),
+      status: z.enum(['active', 'removed', 'retired']),
+      sourceFile: z.string().min(1),
+      contentHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+      simHash: z.string().regex(/^[a-f0-9]{16}$/),
+      title: z.string(),
+      h1: z.string(),
+      lang: z.string().nullable().default(null),
+      canonical: z.string().nullable().default(null),
+      robotsNoIndex: z.boolean().default(false),
+      anchors: z.array(z.string()),
+      duplicateIds: z.array(z.string()).default([]),
+      assets: z.array(z.string()),
+      a11yFingerprints: z.record(z.string(), z.number().int().nonnegative()),
+    }),
+  ),
+  historicalRedirects: z.record(z.string(), HistoricalRedirectSchema).default({}),
+  retirements: z
+    .record(
+      z.string(),
+      z.object({
+        status: z.enum(['gone', 'redirected']),
+        reason: z.string().min(1),
+        approvedBy: z.string().min(1).optional(),
+        approvedAt: z.string().min(1),
+        replacementRoute: z.string().min(1).optional(),
+      }),
+    )
+    .default({}),
+});
+export type LegacyManifestV2 = z.infer<typeof LegacyManifestV2Schema>;
 
 export const FindingLocationSchema = z.object({
   file: z.string().nullable(),
@@ -90,6 +185,7 @@ export type FindingLocation = z.infer<typeof FindingLocationSchema>;
 export const FindingSuggestionSchema = z.object({
   confidence: z.enum(['high', 'medium', 'manual']),
   score: z.number().min(0).max(1).nullable(),
+  matchReason: z.enum(['exact-content-hash', 'fuzzy-similarity', 'manual']).default('manual'),
   candidateRoute: z.string().nullable(),
   candidateAnchor: z.string().nullable(),
   action: z.string().min(1),
@@ -116,11 +212,31 @@ export type Finding = z.infer<typeof FindingSchema>;
 
 export const DEFAULT_DOWNLOAD_EXTENSIONS = [
   '.pdf',
-  '.zip',
-  '.csv',
+  '.doc',
   '.docx',
+  '.xls',
   '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.csv',
+  '.tsv',
+  '.zip',
+  '.tar.gz',
+  '.gz',
   '.epub',
+] as const;
+
+export const DEFAULT_RESOURCE_EXTENSIONS = [
+  ...DEFAULT_DOWNLOAD_EXTENSIONS,
+  '.svg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.avif',
+  '.gif',
+  '.json',
+  '.xml',
 ] as const;
 
 export const ConfigSchema = z.object({
@@ -143,13 +259,13 @@ export const ConfigSchema = z.object({
           trackAnchors: z.boolean().default(true),
           trackDownloads: z
             .array(z.string())
-            .default([...DEFAULT_DOWNLOAD_EXTENSIONS]),
+            .default([...DEFAULT_RESOURCE_EXTENSIONS]),
           fuzzyMatchThreshold: z.number().min(0).max(1).default(0.65),
         })
         .default({
           enabled: true,
           trackAnchors: true,
-          trackDownloads: [...DEFAULT_DOWNLOAD_EXTENSIONS],
+          trackDownloads: [...DEFAULT_RESOURCE_EXTENSIONS],
           fuzzyMatchThreshold: 0.65,
         }),
       accessibility: z
@@ -164,7 +280,7 @@ export const ConfigSchema = z.object({
       preservation: {
         enabled: true,
         trackAnchors: true,
-        trackDownloads: [...DEFAULT_DOWNLOAD_EXTENSIONS],
+        trackDownloads: [...DEFAULT_RESOURCE_EXTENSIONS],
         fuzzyMatchThreshold: 0.65,
       },
       accessibility: {
@@ -190,14 +306,18 @@ export const DEFAULT_CONFIG: Config = ConfigSchema.parse({});
 export interface CompareSummary {
   baselineRoutes: number;
   baselineAnchors: number;
+  baselineResources: number;
   candidateRoutes: number;
   candidateAnchors: number;
+  candidateResources: number;
   totalNew: number;
   blockingCount: number;
   warningCount: number;
+  persistingMissingCount: number;
   resolvedCount: number;
   legacyIgnoredCount: number;
   retiredCount: number;
+  collisionCount: number;
   bySeverity: Record<Severity, number>;
   byRule: Record<string, number>;
   byCategory: Record<Category, number>;
